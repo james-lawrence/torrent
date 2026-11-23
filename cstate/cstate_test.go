@@ -9,6 +9,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/james-lawrence/torrent/internal/asyncx"
 )
 
 type testLogger struct {
@@ -104,8 +106,7 @@ func TestRunFn(t *testing.T) {
 // TestIdleTimeout verifies that idle times out and proceeds.
 func TestIdleTimeout(t *testing.T) {
 	var (
-		mu    sync.Mutex
-		cond  = sync.NewCond(&mu)
+		cond  = asyncx.NewSemaphore(1)
 		ctx   = context.Background()
 		idler = Idle(ctx, cond)
 		d     = 50 * time.Millisecond
@@ -128,7 +129,7 @@ func TestIdleTimeout(t *testing.T) {
 func TestIdleSignal(t *testing.T) {
 	var (
 		mu     sync.Mutex
-		cond   = sync.NewCond(&mu)
+		cond   = asyncx.NewSemaphore(1)
 		signal = sync.NewCond(&mu)
 		ctx    = context.Background()
 		idler  = Idle(ctx, cond, signal)
@@ -153,8 +154,7 @@ func TestIdleSignal(t *testing.T) {
 // TestIdleCancel verifies that context cancel wakes the idler.
 func TestIdleCancel(t *testing.T) {
 	var (
-		mu       sync.Mutex
-		cond     = sync.NewCond(&mu)
+		cond     = asyncx.NewSemaphore(1)
 		ctx, cxl = context.WithCancel(context.Background())
 		idler    = Idle(ctx, cond)
 		d        = time.Hour
@@ -184,8 +184,7 @@ func TestIdlerNoLeak(t *testing.T) {
 	)
 	for i := 0; i < iterations; i++ {
 		var (
-			mu       sync.Mutex
-			cond     = sync.NewCond(&mu)
+			cond     = asyncx.NewSemaphore(1)
 			ctx, cxl = context.WithCancel(context.Background())
 			idler    = Idle(ctx, cond)
 			d        = time.Hour
