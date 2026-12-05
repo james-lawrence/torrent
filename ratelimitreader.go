@@ -3,12 +3,10 @@ package torrent
 import (
 	"io"
 	"time"
-
-	"golang.org/x/time/rate"
 )
 
 type rateLimitedReader struct {
-	l *rate.Limiter
+	l limiter
 	r io.Reader
 }
 

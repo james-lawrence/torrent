@@ -51,24 +51,24 @@ type ClientConfig struct {
 	// communicating local Client state to peers. Each limiter token
 	// represents one byte. The Limiter's burst must be large enough to fit a
 	// whole chunk, which is usually 16 KiB (see TorrentSpec.ChunkSize).
-	UploadRateLimiter *rate.Limiter
+	UploadRateLimiter limiter
 	// Rate limits all reads from connections to peers. Each limiter token
 	// represents one byte. The Limiter's burst must be bigger than the
 	// largest Read performed on a the underlying rate-limiting io.Reader
 	// minus one. This is likely to be the larger of the main read loop buffer
 	// (~4096), and the requested chunk size (~16KiB, see
 	// TorrentSpec.ChunkSize).
-	DownloadRateLimiter *rate.Limiter
+	DownloadRateLimiter limiter
 
 	maximumOutstandingRequests int
 
 	// Rate limit connection dialing
-	dialRateLimiter *rate.Limiter
+	dialRateLimiter limiter
 	// Number of dialing routines to run.
 	dialPoolSize uint16
 
 	// rate limit for accepting connections
-	acceptRateLimiter *rate.Limiter
+	acceptRateLimiter limiter
 
 	HeaderObfuscationPolicy HeaderObfuscationPolicy
 
@@ -182,7 +182,7 @@ func ClientConfigDialer(d netx.Dialer) ClientConfigOption {
 	}
 }
 
-func ClientConfigDialRateLimit(l *rate.Limiter) ClientConfigOption {
+func ClientConfigDialRateLimit(l limiter) ClientConfigOption {
 	return func(cc *ClientConfig) {
 		cc.dialRateLimiter = l
 	}
@@ -358,21 +358,21 @@ func ClientConfigMaxConnecting[T constraints.Integer](connecting T) ClientConfig
 }
 
 // specify the global capacity for uploading pieces to peers.
-func ClientConfigUploadLimit(l *rate.Limiter) ClientConfigOption {
+func ClientConfigUploadLimit(l limiter) ClientConfigOption {
 	return func(cc *ClientConfig) {
 		cc.UploadRateLimiter = l
 	}
 }
 
 // specify the global capacity for downloading pieces from peers.
-func ClientConfigDownloadLimit(l *rate.Limiter) ClientConfigOption {
+func ClientConfigDownloadLimit(l limiter) ClientConfigOption {
 	return func(cc *ClientConfig) {
 		cc.DownloadRateLimiter = l
 	}
 }
 
 // specify the global capacity for accepting inbound connections
-func ClientConfigAcceptLimit(l *rate.Limiter) ClientConfigOption {
+func ClientConfigAcceptLimit(l limiter) ClientConfigOption {
 	return func(cc *ClientConfig) {
 		cc.acceptRateLimiter = l
 	}
