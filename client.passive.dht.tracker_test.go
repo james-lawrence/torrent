@@ -24,6 +24,8 @@ import (
 
 // torrents discovered through a tracker must keep working when the dht is passive (ex. metered connections).
 func TestPassiveDHTTracker(t *testing.T) {
+	t.Parallel()
+
 	cases := []struct {
 		name    string
 		seeder  bool

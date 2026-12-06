@@ -35,6 +35,8 @@ func writeN(ws []io.Writer, n int) error {
 }
 
 func TestRateLimitReaders(t *testing.T) {
+	t.Parallel()
+
 	const (
 		numReaders     = 2
 		bytesPerSecond = 100

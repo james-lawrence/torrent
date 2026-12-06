@@ -20,6 +20,8 @@ import (
 )
 
 func TestReader(t *testing.T) {
+	t.Parallel()
+
 	t.Run("reads full content of a single file torrent", func(t *testing.T) {
 		ctx, done := testx.Context(t)
 		defer done()

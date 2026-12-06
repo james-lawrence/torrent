@@ -18,6 +18,8 @@ import (
 // DownloadInto is what marks a torrent as complete, these tests ensure the seeding
 // status reported by the torrent follows the completion of the download.
 func TestDownloadInto(t *testing.T) {
+	t.Parallel()
+
 	const datan = 64 * bytesx.KiB
 
 	ctx, done := testx.Context(t)

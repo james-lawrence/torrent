@@ -236,6 +236,8 @@ func TestClientDynamicListenPortAllProtocols(t *testing.T) {
 }
 
 func TestSetMaxEstablishedConn(t *testing.T) {
+	t.Parallel()
+
 	var tts []Torrent
 	mi := testutil.GreetingMetaInfo()
 	for range 3 {

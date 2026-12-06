@@ -12,6 +12,8 @@ import (
 )
 
 func TestTorrentCache(t *testing.T) {
+	t.Parallel()
+
 	t.Run("create and close empty cache", func(t *testing.T) {
 		tmpdir := t.TempDir()
 

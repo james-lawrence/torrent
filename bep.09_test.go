@@ -17,6 +17,8 @@ import (
 )
 
 func TestMetadataExtension(t *testing.T) {
+	t.Parallel()
+
 	// ensure a client with just the magnet link can bootstrap the info data
 	const datan = 32 * bytesx.MiB
 

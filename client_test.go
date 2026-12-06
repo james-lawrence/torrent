@@ -124,6 +124,8 @@ func NewFileCacheClientStorageFactory(dataDir string) storage.ClientImpl {
 type StorageFactory func(string) storage.ClientImpl
 
 func TestClientTransferRateLimitedUpload(t *testing.T) {
+	t.Parallel()
+
 	started := time.Now()
 	testClientTransfer(t, testClientTransferParams{
 		// We are uploading 13 bytes (the length of the greeting torrent). The
@@ -142,6 +144,8 @@ func TestClientTransferRateLimitedDownload(t *testing.T) {
 }
 
 func TestClientTransferVarious(t *testing.T) {
+	t.Parallel()
+
 	// Leecher storage
 	for _, ls := range []StorageFactory{
 		func(dir string) storage.ClientImpl {
@@ -298,6 +302,8 @@ func assertReadAllGreeting(t *testing.T, r io.ReadSeeker) {
 }
 
 func TestClientSeedWithoutAdding(t *testing.T) {
+	t.Parallel()
+
 	t.Run("no encryption", func(t *testing.T) {
 		const datan = 64 * bytesx.KiB
 
@@ -430,6 +436,8 @@ func TestClientSeedWithoutAdding(t *testing.T) {
 // Check that after completing leeching, a leecher transitions to a seeding
 // correctly. Connected in a chain like so: Seeder <-> Leecher <-> LeecherLeecher.
 func TestSeedAfterDownloading(t *testing.T) {
+	t.Parallel()
+
 	ctx, _done := testx.Context(t)
 	defer _done()
 
@@ -979,6 +987,8 @@ func Test3MBPlus1Torrent(t *testing.T) {
 }
 
 func TestDownloadRange(t *testing.T) {
+	t.Parallel()
+
 	testRange := func(n, offset, length int64) func(t *testing.T) {
 		return func(t *testing.T) {
 			// log.Println(t.Name(), n, offset, length)
@@ -1306,6 +1316,8 @@ func TestTorrentCompleteEventOnSeeder(t *testing.T) {
 }
 
 func TestVerifyTorrentComplete(t *testing.T) {
+	t.Parallel()
+
 	t.Run("publishes when complete", func(t *testing.T) {
 		ctx, done := testx.Context(t)
 		defer done()

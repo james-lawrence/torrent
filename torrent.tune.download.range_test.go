@@ -19,6 +19,8 @@ import (
 // pin that a torrent reports seeding as soon as it has readable data, it does not
 // wait for the whole torrent to be downloaded.
 func TestTuneDownloadRange(t *testing.T) {
+	t.Parallel()
+
 	const (
 		datan  = 64 * bytesx.KiB
 		piecen = 16 * bytesx.KiB

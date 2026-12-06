@@ -42,6 +42,8 @@ func (s *sliceReadSeeker) Seek(offset int64, whence int) (int64, error) {
 }
 
 func TestWebseedOnlyDownload(t *testing.T) {
+	t.Parallel()
+
 	seeddir := t.TempDir()
 	leechdir := t.TempDir()
 

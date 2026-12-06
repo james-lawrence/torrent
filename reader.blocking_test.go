@@ -81,6 +81,8 @@ func blocked(t *testing.T, fn func() (int, error)) <-chan error {
 }
 
 func TestBlockingReader(t *testing.T) {
+	t.Parallel()
+
 	t.Run("ReadAt blocks until the piece is explicitly completed", func(t *testing.T) {
 		f := newBlockingReaderFixture(t, 3)
 		defer f.r.Close()
