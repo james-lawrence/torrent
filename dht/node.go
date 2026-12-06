@@ -46,7 +46,7 @@ func (n *node) NodeInfo() (ret krpc.NodeInfo) {
 func (n *node) MaybeId() types.AddrMaybeId {
 	return types.AddrMaybeId{
 		Addr: n.Addr.KRPC(),
-		Id:   generics.OptionFromTuple(n.Id, n.Id.IsZero()),
+		Id:   generics.OptionFromTuple(n.Id, !n.Id.IsZero()),
 	}
 }
 
