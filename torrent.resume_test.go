@@ -202,8 +202,9 @@ func TestTorrentResume(t *testing.T) {
 			return s.DownloadedOptimistic > 0 && s.Downloaded < torrentlen
 		}, 10*time.Second, 10*time.Millisecond, "the transfer must be partially complete before the seeder is stopped")
 
-		// the seeder goes away mid transfer, dropping every connection of the leecher.
-		require.NoError(t, sclient.Stop(smd))
+		// the seeder goes away mid transfer, dropping every connection of the leecher. stopping just the torrent
+		// is not enough, the client reloads it from its metadata store when the leecher reconnects.
+		require.NoError(t, sclient.Close())
 
 		require.Eventually(t, func() bool {
 			s := dl.Stats()
