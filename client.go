@@ -198,6 +198,12 @@ func (cl *Client) Stop(t Metadata) (err error) {
 	return cl.torrents.Drop(t.ID)
 }
 
+// Remove the specified torrent, in addition to halting all network activity (see Stop) the
+// stored metadata and progress are deleted so the torrent is not reloaded when a peer connects.
+func (cl *Client) Remove(t Metadata) (err error) {
+	return cl.torrents.Remove(t.ID)
+}
+
 // LocalPort16 returns the local port being listened on.
 // this is method is odd given a client can be attached to multiple ports on different
 // listeners.

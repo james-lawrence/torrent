@@ -89,6 +89,20 @@ func (t *memoryseeding) Drop(id int160.T) error {
 	return c.close()
 }
 
+// Remove the torrent from memory and forget it, deleting its stored metadata and bitmap so
+// it is not reloaded when a peer connects.
+func (t *memoryseeding) Remove(id int160.T) error {
+	if err := t.Drop(id); err != nil {
+		return err
+	}
+
+	if err := t.MetadataStore.Delete(id); err != nil {
+		return err
+	}
+
+	return t.bm.Delete(id)
+}
+
 func (t *memoryseeding) Insert(md Metadata, fn func(md Metadata, options ...Tuner) *torrent, options ...Tuner) (*torrent, error) {
 	id := int160.FromBytes(md.ID.Bytes())
 	t._mu.RLock()

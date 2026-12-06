@@ -2,12 +2,14 @@ package torrent
 
 import (
 	"fmt"
+	"io/fs"
 	"iter"
 	"log"
 	"os"
 	"path/filepath"
 
 	"github.com/james-lawrence/torrent/dht/int160"
+	"github.com/james-lawrence/torrent/internal/errorsx"
 	"github.com/james-lawrence/torrent/metainfo"
 	"github.com/james-lawrence/torrent/mse"
 )
@@ -15,6 +17,7 @@ import (
 type MetadataStore interface {
 	Read(id int160.T) (Metadata, error)
 	Write(md Metadata) error
+	Delete(id int160.T) error
 	Each() iter.Seq[int160.T]
 }
 
@@ -53,6 +56,10 @@ func (t metadatafilestore) Write(md Metadata) error {
 	return os.WriteFile(t.path(md.ID), encoded, 0600)
 }
 
-func (t metadatafilestore) Each() iter.Seq[int160.T] {
+func (t metadatafilestore) Delete(id int160.T) error {
+	return errorsx.Ignore(os.Remove(t.path(id)), fs.ErrNotExist)
+}
+
+func (t metadatafilestore) Each()iter.Seq[int160.T] {
 	return mse.DirectoryNameSecrets(t.root)
 }
