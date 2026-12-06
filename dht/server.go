@@ -93,10 +93,9 @@ type Server struct {
 	blocklist iplist.Ranger
 	peers     peer_store.Interface
 	// BEP-44: Storing arbitrary data in the DHT.
-	store       bep44.Store
-	log         logging
-	debug       logging
-	sendLimiter *rate.Limiter
+	store bep44.Store
+	log   logging
+	debug logging
 
 	mux Muxer
 }
@@ -206,7 +205,6 @@ func NewServer(k int, options ...Option) (s *Server, err error) {
 		closed:            make(chan struct{}),
 		resolvepublicaddr: PublicAddrPortFromPacketConn,
 		computeBestAddr:   netx.ComputeBestAddr,
-		sendLimiter:       DefaultSendLimiter,
 		mux:               DefaultMuxer(),
 		queryResendDelay:  defaultQueryResendDelay,
 		defaultWant:       []krpc.Want{krpc.WantNodes, krpc.WantNodes6},
