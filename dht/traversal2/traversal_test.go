@@ -28,8 +28,8 @@ type mockQuerier struct {
 	responses map[netip.AddrPort]QueryResult
 }
 
-func (m *mockQuerier) Query(_ context.Context, a krpc.NodeAddr, _ int160.T, scrape bool) QueryResult {
-	return m.responses[a.AddrPort]
+func (m *mockQuerier) Query(_ context.Context, a krpc.NodeAddr, _ int160.T, scrape bool) (QueryResult, error) {
+	return m.responses[a.AddrPort], nil
 }
 
 // Reproduces the address string mismatch between the two paths that produce
@@ -66,15 +66,15 @@ func TestNodeLess(t *testing.T) {
 	target := id(0x00)
 
 	t.Run("closer node is less", func(t *testing.T) {
-		a := node{info: info(id(0x01), addr("127.0.0.1", 1000)), distance: id(0x01).Distance(target)}
-		b := node{info: info(id(0xFF), addr("127.0.0.2", 1000)), distance: id(0xFF).Distance(target)}
+		a := Peer{Info: info(id(0x01), addr("127.0.0.1", 1000)), Distance: id(0x01).Distance(target)}
+		b := Peer{Info: info(id(0xFF), addr("127.0.0.2", 1000)), Distance: id(0xFF).Distance(target)}
 		require.True(t, nodeLess(a, b))
 		require.False(t, nodeLess(b, a))
 	})
 
 	t.Run("same distance uses address", func(t *testing.T) {
-		a := node{info: info(id(0x01), addr("127.0.0.1", 1000)), distance: id(0x01).Distance(target)}
-		b := node{info: info(id(0x01), addr("127.0.0.2", 1000)), distance: id(0x01).Distance(target)}
+		a := Peer{Info: info(id(0x01), addr("127.0.0.1", 1000)), Distance: id(0x01).Distance(target)}
+		b := Peer{Info: info(id(0x01), addr("127.0.0.2", 1000)), Distance: id(0x01).Distance(target)}
 		require.True(t, nodeLess(a, b))
 	})
 }
@@ -90,15 +90,15 @@ func TestNext(t *testing.T) {
 
 	n1, ok := tr.next()
 	require.True(t, ok)
-	require.Equal(t, "[::ffff:127.0.0.2]:1000", n1.info.Addr.String())
+	require.Equal(t, "[::ffff:127.0.0.2]:1000", n1.Info.Addr.String())
 
 	n2, ok := tr.next()
 	require.True(t, ok)
-	require.Equal(t, "[::ffff:127.0.0.3]:1000", n2.info.Addr.String())
+	require.Equal(t, "[::ffff:127.0.0.3]:1000", n2.Info.Addr.String())
 
 	n3, ok := tr.next()
 	require.True(t, ok)
-	require.Equal(t, "[::ffff:127.0.0.1]:1000", n3.info.Addr.String())
+	require.Equal(t, "[::ffff:127.0.0.1]:1000", n3.Info.Addr.String())
 
 	_, ok = tr.next()
 	require.False(t, ok)

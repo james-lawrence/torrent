@@ -4,6 +4,7 @@ import (
 	"context"
 	"iter"
 	"net/netip"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/btree"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/james-lawrence/torrent/dht/int160"
 	"github.com/james-lawrence/torrent/dht/krpc"
+	"github.com/james-lawrence/torrent/dht/types"
 )
 
 const (
@@ -19,15 +21,17 @@ const (
 	defaultQueryTimeout = 30 * time.Second
 )
 
-type node struct {
-	info     krpc.NodeInfo
-	distance int160.T
+// Peer is a DHT node the traversal knows about.
+type Peer struct {
+	Info     krpc.NodeInfo
+	Distance int160.T
+	Token    string // what the node returned, empty if none. only meaningful from Closest.
 }
 
-func nodeLess(a, b node) bool {
+func nodeLess(a, b Peer) bool {
 	var ml multiless.T
-	ml.Compare(a.distance.Cmp(b.distance))
-	ml.Compare(a.info.Addr.Compare(b.info.Addr))
+	ml.Compare(a.Distance.Cmp(b.Distance))
+	ml.Compare(a.Info.Addr.Compare(b.Info.Addr))
 	return ml.Less()
 }
 
@@ -37,9 +41,15 @@ type Traversal struct {
 	querier      Querier
 	k            int
 	queryTimeout time.Duration
-	unqueried    *btree.BTreeG[node]
+	scrape       bool
+	unqueried    *btree.BTreeG[Peer]
 	queried      map[netip.AddrPort]struct{}
-	closest      *btree.BTreeG[node]
+	closest      *btree.BTreeG[Peer]
+	filter       func(types.AddrMaybeId) bool // never nil, New defaults it.
+	accept       func(Peer) bool              // gates entry to closest, never nil, New defaults it.
+	tried        atomic.Uint32                // counters are atomic so Stats is safe to read while Results runs.
+	responses    atomic.Uint32
+	failures     atomic.Uint32
 	err          error
 }
 
@@ -53,6 +63,8 @@ func New(target int160.T, querier Querier, opts ...Option) *Traversal {
 		unqueried:    btree.NewG(2, nodeLess),
 		queried:      make(map[netip.AddrPort]struct{}),
 		closest:      btree.NewG(2, nodeLess),
+		filter:       func(types.AddrMaybeId) bool { return true },
+		accept:       func(Peer) bool { return true },
 	}
 	for _, opt := range opts {
 		opt(t)
@@ -77,6 +89,13 @@ func WithQueryTimeout(d time.Duration) Option {
 	}
 }
 
+// WithScrape sets the scrape argument (BEP 33) passed to the querier.
+func WithScrape(scrape bool) Option {
+	return func(t *Traversal) {
+		t.scrape = scrape
+	}
+}
+
 // WithSeeds adds initial nodes to query.
 func WithSeeds(nodes ...krpc.NodeInfo) Option {
 	return func(t *Traversal) {
@@ -89,25 +108,33 @@ func (t *Traversal) addNodes(nodes []krpc.NodeInfo) {
 		if _, ok := t.queried[n.Addr.AddrPort]; ok {
 			continue
 		}
+		var candidate types.AddrMaybeId
+		candidate.FromNodeInfo(n)
+		if !t.filter(candidate) {
+			continue
+		}
 		distance := n.ID.Int160().Distance(t.target)
 		if t.closest.Len() >= t.k {
 			farthest, _ := t.closest.Max()
-			if distance.Cmp(farthest.distance) > 0 {
+			if distance.Cmp(farthest.Distance) > 0 {
 				continue
 			}
 		}
-		t.unqueried.ReplaceOrInsert(node{
-			info:     n,
-			distance: distance,
+		t.unqueried.ReplaceOrInsert(Peer{
+			Info:     n,
+			Distance: distance,
 		})
 	}
 }
 
-func (t *Traversal) next() (node, bool) {
+func (t *Traversal) next() (Peer, bool) {
 	return t.unqueried.DeleteMin()
 }
 
-func (t *Traversal) updateClosest(n node) {
+func (t *Traversal) updateClosest(n Peer) {
+	if !t.accept(n) {
+		return
+	}
 	t.closest.ReplaceOrInsert(n)
 	if t.closest.Len() > t.k {
 		t.closest.DeleteMax()
@@ -128,17 +155,25 @@ func (t *Traversal) Results(ctx context.Context) iter.Seq[QueryResult] {
 				return
 			}
 
-			t.queried[n.info.Addr.AddrPort] = struct{}{}
+			t.queried[n.Info.Addr.AddrPort] = struct{}{}
 			qctx, qcancel := context.WithTimeout(ctx, t.queryTimeout)
-			res := t.querier.Query(qctx, n.info.Addr, t.target, false)
+			t.tried.Add(1)
+			res, err := t.querier.Query(qctx, n.Info.Addr, t.target, t.scrape)
 			qcancel()
+
+			if err != nil { // skip this node; the loop head ends us if our own ctx is what failed.
+				t.failures.Add(1)
+				continue
+			}
 
 			t.addNodes(res.Nodes)
 
 			if res.ResponseFrom != nil {
-				t.updateClosest(node{
-					info:     *res.ResponseFrom,
-					distance: res.ResponseFrom.ID.Int160().Distance(t.target),
+				t.responses.Add(1)
+				t.updateClosest(Peer{
+					Info:     *res.ResponseFrom,
+					Distance: res.ResponseFrom.ID.Int160().Distance(t.target),
+					Token:    res.Token,
 				})
 			}
 
@@ -159,6 +194,61 @@ func (t *Traversal) Each(ctx context.Context) iter.Seq[krpc.NodeAddr] {
 				}
 			}
 		}
+	}
+}
+
+// WithNodeFilter drops candidate nodes, ie. Server.TraversalNodeFilter. Must precede WithSeeds
+// for the seeds to be filtered.
+func WithNodeFilter(f func(types.AddrMaybeId) bool) Option {
+	return func(t *Traversal) {
+		t.filter = f
+	}
+}
+
+// WithClosestFilter keeps responders that fail f out of the closest set, so they neither take one
+// of the K slots nor tighten the bound that prunes farther candidates. Their nodes and peers are
+// still processed and yielded. ie. announce_peer needs a token, so get_peers walks accept only
+// responders that returned one.
+func WithClosestFilter(f func(Peer) bool) Option {
+	return func(t *Traversal) {
+		t.accept = f
+	}
+}
+
+// AddNodes queues more candidates. Not goroutine safe: call it from the loop ranging Results.
+func (t *Traversal) AddNodes(nodes ...krpc.NodeInfo) {
+	t.addNodes(nodes)
+}
+
+// Closest yields the K closest responders, nearest first, with the token each returned
+// (empty when none; callers that need a token skip those).
+func Closest(t *Traversal) iter.Seq[Peer] {
+	return func(yield func(Peer) bool) {
+		t.closest.Ascend(yield)
+	}
+}
+
+// Stats counts what a traversal did; read it after Results ends.
+type Stats struct {
+	NumAddrsTried uint32
+	NumResponses  uint32
+	NumFailures   uint32 // Query returned an error.
+}
+
+func (s Stats) Add(o Stats) Stats {
+	return Stats{
+		NumAddrsTried: s.NumAddrsTried + o.NumAddrsTried,
+		NumResponses:  s.NumResponses + o.NumResponses,
+		NumFailures:   s.NumFailures + o.NumFailures,
+	}
+}
+
+// Stats returns what the traversal did so far, safe to call while Results is running.
+func (t *Traversal) Stats() Stats {
+	return Stats{
+		NumAddrsTried: t.tried.Load(),
+		NumResponses:  t.responses.Load(),
+		NumFailures:   t.failures.Load(),
 	}
 }
 

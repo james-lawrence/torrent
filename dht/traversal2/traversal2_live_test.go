@@ -5,7 +5,6 @@ import (
 	"iter"
 	"net"
 	"os"
-	"sync"
 	"testing"
 	"time"
 
@@ -14,9 +13,7 @@ import (
 	"github.com/james-lawrence/torrent/dht"
 	"github.com/james-lawrence/torrent/dht/int160"
 	"github.com/james-lawrence/torrent/dht/krpc"
-	"github.com/james-lawrence/torrent/dht/traversal"
 	"github.com/james-lawrence/torrent/dht/traversal2"
-	"github.com/james-lawrence/torrent/dht/types"
 	"github.com/james-lawrence/torrent/internal/netx"
 )
 
@@ -34,11 +31,11 @@ func backgroundServe(t *testing.T, s *dht.Server, pc net.PacketConn) dht.Binding
 	return b
 }
 
-// TestLiveDHTComparison compares traversal2 against the old traversal using a
-// live DHT lookup for archlinux-2026.01.01-x86_64.iso.
+// TestLiveDHT is a smoke test of traversal2 using a live DHT lookup for
+// archlinux-2026.01.01-x86_64.iso.
 //
-// LIVE_DHT_TEST=1 go test ./dht/ -run TestLiveDHTComparison -v -count=1 -timeout 900s
-func TestLiveDHTComparison(t *testing.T) {
+// LIVE_DHT_TEST=1 go test ./dht/traversal2 -run TestLiveDHT -v -count=1 -timeout 900s
+func TestLiveDHT(t *testing.T) {
 	if os.Getenv("LIVE_DHT_TEST") == "" {
 		t.Skip("set LIVE_DHT_TEST=1 to run")
 	}
@@ -100,42 +97,4 @@ func TestLiveDHTComparison(t *testing.T) {
 		require.NotEmpty(t, results, "traversal2 found no peers")
 	})
 
-	t.Run("old", func(t *testing.T) {
-		var (
-			mu      sync.Mutex
-			results []krpc.NodeAddr
-		)
-
-		op := traversal.Start(traversal.OperationInput{
-			Target: krpc.ID(target.AsByteArray()),
-			K:      8,
-			DoQuery: func(ctx context.Context, addr krpc.NodeAddr) traversal.QueryResult {
-				res := srv.GetPeers(ctx, dht.NewAddr(addr.AddrPort), target, false)
-				r := res.Reply.R
-				if r == nil {
-					return traversal.QueryResult{}
-				}
-				mu.Lock()
-				results = append(results, r.Values...)
-				mu.Unlock()
-				return traversal.QueryResult{
-					ResponseFrom: &krpc.NodeInfo{Addr: addr, ID: r.ID},
-					Nodes:        r.Nodes,
-				}
-			},
-		})
-		op.AddNodes(types.AddrMaybeIdSliceFromNodeInfoSlice(seeds))
-
-		start := time.Now()
-		<-op.Stalled()
-		op.Stop()
-		<-op.Stopped()
-
-		mu.Lock()
-		count := len(results)
-		mu.Unlock()
-
-		t.Logf("old traversal: %d peers in %v", count, time.Since(start))
-		require.NotEmpty(t, results, "old traversal found no peers")
-	})
 }
