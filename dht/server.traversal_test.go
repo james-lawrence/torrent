@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/james-lawrence/torrent/bencode"
 	"github.com/james-lawrence/torrent/dht/int160"
 	"github.com/james-lawrence/torrent/dht/krpc"
 )
@@ -187,6 +188,61 @@ func TestRefreshBuckets(t *testing.T) {
 		binding := backgroundServe(t, s, mustListen("127.0.0.1:0")).(*socketbinding)
 
 		require.Zero(t, s.refreshBuckets(t.Context(), binding))
+	})
+
+	t.Run("every pass walks toward our own id first, cold or warm", func(t *testing.T) {
+		node := mustListen("127.0.0.1:0")
+		t.Cleanup(func() { _ = node.Close() })
+
+		nodeid := krpc.ID(int160.Random().Bytes())
+		targets := make(chan krpc.ID, 64)
+		go func() {
+			buf := make([]byte, 0x10000)
+			for {
+				n, from, err := node.ReadFrom(buf)
+				if err != nil {
+					return
+				}
+				var msg krpc.Msg
+				if bencode.Unmarshal(buf[:n], &msg) != nil {
+					continue
+				}
+				if msg.Q == "find_node" && msg.A != nil {
+					targets <- msg.A.Target
+				}
+				reply, err := bencode.Marshal(krpc.Msg{Y: krpc.YResponse, T: msg.T, R: &krpc.Return{ID: nodeid}})
+				if err != nil {
+					return
+				}
+				_, _ = node.WriteTo(reply, from)
+			}
+		}()
+
+		s, err := NewServer(32, OptionBootstrapFixedAddrs(NewAddr(node.LocalAddr().(*net.UDPAddr).AddrPort())))
+		require.NoError(t, err)
+		binding := backgroundServe(t, s, mustListen("127.0.0.1:0")).(*socketbinding)
+		defer s.Close()
+
+		ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+
+		for pass := range 2 {
+			for len(targets) > 0 {
+				<-targets
+			}
+			if pass == 1 {
+				require.NotEmpty(t, s.Nodes(), "the second pass must run on a warm table")
+			}
+
+			s.refreshBuckets(ctx, binding)
+
+			select {
+			case first := <-targets:
+				require.Equal(t, krpc.ID(binding.ID().AsByteArray()), first)
+			default:
+				t.Fatal("no find_node was sent")
+			}
+		}
 	})
 }
 

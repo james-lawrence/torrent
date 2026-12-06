@@ -79,6 +79,8 @@ type Server struct {
 	// After the last send, a query is aborted after this time.
 	queryResendDelay func() time.Duration
 	defaultWant      []krpc.Want
+	// How many of the closest nodes to our own id the self walk of each table maintenance pass keeps.
+	selfWalkK int
 
 	// used when there are no good nodes to use in the routing table. This might be called any
 	// time when there are no nodes, including during bootstrap if one is performed. Typically it
@@ -208,6 +210,7 @@ func NewServer(k int, options ...Option) (s *Server, err error) {
 		mux:               DefaultMuxer(),
 		queryResendDelay:  defaultQueryResendDelay,
 		defaultWant:       []krpc.Want{krpc.WantNodes, krpc.WantNodes6},
+		selfWalkK:         64, // v1's bootstrap value.
 		log:               discard{},
 		debug:             discard{},
 		hookQuery:         func(source netip.AddrPort, query *krpc.Msg) (propagate bool) { return true },
@@ -1132,14 +1135,26 @@ func (s *Server) PeerStore() peer_store.Interface {
 // bucket, since the Server will add nodes that respond to its table to replace the bad ones we're
 // presumably refreshing.
 func (s *Server) refreshBucket(ctx context.Context, binding *socketbinding, bucketIndex int) (traversal2.Stats, error) {
-	id := binding.table.randomIdForBucket(binding.ID(), bucketIndex)
-	seeds, err := s.traversalSeeds() // table nodes, or the routers when the table is empty.
+	return s.walkFindNode(
+		ctx,
+		binding,
+		binding.table.randomIdForBucket(binding.ID(), bucketIndex),
+		binding.table.K(),
+		func() bool { return binding.shouldStopRefreshingBucket(bucketIndex) },
+	)
+}
+
+// walkFindNode walks find_node toward target, seeded from the table or the routers when the table is
+// empty, until the traversal stalls or done reports true. Responders are added to the table as a
+// side effect of the queries.
+func (s *Server) walkFindNode(ctx context.Context, binding *socketbinding, target int160.T, k int, done func() bool) (traversal2.Stats, error) {
+	seeds, err := s.traversalSeeds()
 	if err != nil {
 		return traversal2.Stats{}, err
 	}
 
 	tr := traversal2.New(
-		id,
+		target,
 		traversal2.QuerierFunc(func(ctx context.Context, addr krpc.NodeAddr, target int160.T, _ bool) (traversal2.QueryResult, error) {
 			res := FindNode(ctx, s, NewAddr(addr.AddrPort), s.ID(addr.AddrPort).AsByteArray(), target, s.defaultWant)
 			if err := res.Err; err != nil && !errors.Is(err, ErrTransactionTimeout) {
@@ -1147,13 +1162,13 @@ func (s *Server) refreshBucket(ctx context.Context, binding *socketbinding, buck
 			}
 			return res.TraversalQueryResult(addr)
 		}),
-		traversal2.WithK(binding.table.K()),
+		traversal2.WithK(k),
 		traversal2.WithNodeFilter(s.TraversalNodeFilter),
 		traversal2.WithSeeds(seeds...),
 	)
 
 	for range tr.Results(ctx) {
-		if binding.shouldStopRefreshingBucket(bucketIndex) {
+		if done() {
 			break
 		}
 		// replaces v1's bucketChanged wakeup.
@@ -1213,6 +1228,15 @@ func (s *Server) TableMaintainer(ctx context.Context) {
 // TableMaintainer and Bootstrap.
 func (s *Server) refreshBuckets(ctx context.Context, binding *socketbinding) (total traversal2.Stats) {
 	logger := s.logger()
+
+	// walk toward our own id first (v1's bootstrap, kademlia's self lookup) so the closest buckets
+	// fill, the bucket loop below stops at the first unfillable one.
+	stats, err := s.walkFindNode(ctx, binding, binding.ID(), s.selfWalkK, func() bool { return false })
+	if err != nil {
+		logger.Printf("error walking toward our own id: %v\n", err)
+	}
+	total = total.Add(stats)
+
 	for i := range binding.table.buckets {
 		binding.pingQuestionableNodesInBucket(s, i)
 		if binding.shouldStopRefreshingBucket(i) {

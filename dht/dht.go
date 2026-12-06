@@ -145,6 +145,14 @@ func OptionBootstrapFixedAddrs(addrs ...Addr) Option {
 	})
 }
 
+// OptionSelfWalkK sets how many of the closest nodes to our own id the self walk of each table
+// maintenance pass keeps. Defaults to 64.
+func OptionSelfWalkK(k int) Option {
+	return func(sc *Server) {
+		sc.selfWalkK = k
+	}
+}
+
 func OptionMuxer(m Muxer) Option {
 	return func(sc *Server) {
 		sc.mux = m
