@@ -1224,6 +1224,8 @@ func (s *Server) TableMaintainer(ctx context.Context) {
 		select {
 		case <-s.closed:
 			return
+		case <-ctx.Done():
+			return
 		case <-time.After(time.Minute):
 		}
 	}
