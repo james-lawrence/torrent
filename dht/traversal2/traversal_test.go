@@ -10,6 +10,7 @@ import (
 
 	"github.com/james-lawrence/torrent/dht/int160"
 	"github.com/james-lawrence/torrent/dht/krpc"
+	"github.com/james-lawrence/torrent/dht/types"
 )
 
 func addr(ip string, port uint16) krpc.NodeAddr {
@@ -109,20 +110,20 @@ func TestAddNodes(t *testing.T) {
 
 	t.Run("adds nodes", func(t *testing.T) {
 		tr := New(target, &mockQuerier{})
-		tr.addNodes([]krpc.NodeInfo{
+		tr.addNodes(types.AddrMaybeIdSliceFromNodeInfoSlice([]krpc.NodeInfo{
 			info(id(0x01), addr("127.0.0.1", 1000)),
 			info(id(0x02), addr("127.0.0.2", 1000)),
-		})
+		})...)
 		require.Equal(t, 2, tr.unqueried.Len())
 	})
 
 	t.Run("skips already queried", func(t *testing.T) {
 		tr := New(target, &mockQuerier{})
 		tr.queried[addr("127.0.0.1", 1000).AddrPort] = struct{}{}
-		tr.addNodes([]krpc.NodeInfo{
+		tr.addNodes(types.AddrMaybeIdSliceFromNodeInfoSlice([]krpc.NodeInfo{
 			info(id(0x01), addr("127.0.0.1", 1000)),
 			info(id(0x02), addr("127.0.0.2", 1000)),
-		})
+		})...)
 		require.Equal(t, 1, tr.unqueried.Len())
 	})
 }

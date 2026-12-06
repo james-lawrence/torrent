@@ -98,22 +98,27 @@ func WithScrape(scrape bool) Option {
 
 // WithSeeds adds initial nodes to query.
 func WithSeeds(nodes ...krpc.NodeInfo) Option {
+	return WithMaybeIdSeeds(types.AddrMaybeIdSliceFromNodeInfoSlice(nodes)...)
+}
+
+// WithMaybeIdSeeds adds initial nodes to query whose id may not be known, ie. the bootstrap routers.
+// a node without an id reaches the node filter as such, so it is not held to the id a node must
+// have for its address (BEP 42).
+func WithMaybeIdSeeds(nodes ...types.AddrMaybeId) Option {
 	return func(t *Traversal) {
-		t.addNodes(nodes)
+		t.addNodes(nodes...)
 	}
 }
 
-func (t *Traversal) addNodes(nodes []krpc.NodeInfo) {
+func (t *Traversal) addNodes(nodes ...types.AddrMaybeId) {
 	for _, n := range nodes {
 		if _, ok := t.queried[n.Addr.AddrPort]; ok {
 			continue
 		}
-		var candidate types.AddrMaybeId
-		candidate.FromNodeInfo(n)
-		if !t.filter(candidate) {
+		if !t.filter(n) {
 			continue
 		}
-		distance := n.ID.Int160().Distance(t.target)
+		distance := n.Id.Value.Distance(t.target)
 		if t.closest.Len() >= t.k {
 			farthest, _ := t.closest.Max()
 			if distance.Cmp(farthest.Distance) > 0 {
@@ -121,7 +126,7 @@ func (t *Traversal) addNodes(nodes []krpc.NodeInfo) {
 			}
 		}
 		t.unqueried.ReplaceOrInsert(Peer{
-			Info:     n,
+			Info:     krpc.NodeInfo{ID: n.Id.Value.AsByteArray(), Addr: n.Addr},
 			Distance: distance,
 		})
 	}
@@ -166,7 +171,7 @@ func (t *Traversal) Results(ctx context.Context) iter.Seq[QueryResult] {
 				continue
 			}
 
-			t.addNodes(res.Nodes)
+			t.addNodes(types.AddrMaybeIdSliceFromNodeInfoSlice(res.Nodes)...)
 
 			if res.ResponseFrom != nil {
 				t.responses.Add(1)
@@ -217,7 +222,7 @@ func WithClosestFilter(f func(Peer) bool) Option {
 
 // AddNodes queues more candidates. Not goroutine safe: call it from the loop ranging Results.
 func (t *Traversal) AddNodes(nodes ...krpc.NodeInfo) {
-	t.addNodes(nodes)
+	t.addNodes(types.AddrMaybeIdSliceFromNodeInfoSlice(nodes)...)
 }
 
 // Closest yields the K closest responders, nearest first, with the token each returned

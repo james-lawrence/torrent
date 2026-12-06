@@ -1146,7 +1146,7 @@ func (s *Server) refreshBucket(ctx context.Context, binding *socketbinding, buck
 // empty, until the traversal stalls or done reports true. Responders are added to the table as a
 // side effect of the queries.
 func (s *Server) walkFindNode(ctx context.Context, binding *socketbinding, target int160.T, k int, done func() bool) (traversal2.Stats, error) {
-	seeds, err := s.traversalSeeds()
+	seeds, err := s.TraversalStartingNodes()
 	if err != nil {
 		return traversal2.Stats{}, err
 	}
@@ -1162,7 +1162,7 @@ func (s *Server) walkFindNode(ctx context.Context, binding *socketbinding, targe
 		}),
 		traversal2.WithK(k),
 		traversal2.WithNodeFilter(s.TraversalNodeFilter),
-		traversal2.WithSeeds(seeds...),
+		traversal2.WithMaybeIdSeeds(seeds...),
 	)
 
 	for range tr.Results(ctx) {
@@ -1176,21 +1176,6 @@ func (s *Server) walkFindNode(ctx context.Context, binding *socketbinding, targe
 	}
 
 	return tr.Stats(), tr.Err() // Err is only ever our ctx ending.
-}
-
-// traversalSeeds is TraversalStartingNodes as krpc.NodeInfo, ID-less routers get our own id.
-func (s *Server) traversalSeeds() ([]krpc.NodeInfo, error) {
-	nodes, err := s.TraversalStartingNodes()
-	if err != nil {
-		return nil, err
-	}
-
-	return slicesx.MapTransform(func(n types.AddrMaybeId) krpc.NodeInfo {
-		if ni := n.TryIntoNodeInfo(); ni != nil { // has an id.
-			return *ni
-		}
-		return krpc.NodeInfo{Addr: n.Addr, ID: s.ID(n.Addr.AddrPort).AsByteArray()} // no id yet: ours.
-	}, nodes...), nil
 }
 
 // A routine that maintains the Server's routing table, by pinging questionable nodes, and

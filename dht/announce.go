@@ -58,7 +58,7 @@ func (s *Server) AnnounceTraversal(ctx context.Context, id int160.T, implied boo
 	ctx, task := trace.NewTask(ctx, "dht.announce")
 	trace.Logf(ctx, "dht.infohash", "%s", id)
 
-	nodes, err := s.traversalSeeds()
+	nodes, err := s.TraversalStartingNodes()
 	if err != nil {
 		trace.Log(ctx, "dht.announce", "no starting nodes")
 		task.End()
@@ -85,7 +85,7 @@ func (s *Server) AnnounceTraversal(ctx context.Context, id int160.T, implied boo
 			}),
 			traversal2.WithNodeFilter(s.TraversalNodeFilter),
 			traversal2.WithClosestFilter(func(p traversal2.Peer) bool { return p.Token != "" }), // announce_peer requires the node's token.
-			traversal2.WithSeeds(nodes...),
+			traversal2.WithMaybeIdSeeds(nodes...),
 			langx.Compose(opts...),
 		),
 	}

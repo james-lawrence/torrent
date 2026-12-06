@@ -74,15 +74,14 @@ func TestTraversalQueryResult(t *testing.T) {
 }
 
 func TestTraversalSeeds(t *testing.T) {
-	t.Run("routers without an id are given our id", func(t *testing.T) {
-		wantID := int160.Random()
+	t.Run("routers have no id", func(t *testing.T) {
 		router := netip.MustParseAddrPort("192.0.2.1:6881")
-		s := mustNewServer(t, OptionNodeID(wantID), OptionBootstrapFixedAddrs(NewAddr(router)))
+		s := mustNewServer(t, OptionNodeID(int160.Random()), OptionBootstrapFixedAddrs(NewAddr(router)))
 
-		seeds, err := s.traversalSeeds()
+		seeds, err := s.TraversalStartingNodes()
 		require.NoError(t, err)
 		require.Len(t, seeds, 1)
-		require.Equal(t, wantID.AsByteArray(), [20]byte(seeds[0].ID))
+		require.False(t, seeds[0].Id.Ok)
 		require.Equal(t, router.Addr(), seeds[0].Addr.AddrPort.Addr().Unmap())
 		require.Equal(t, router.Port(), seeds[0].Addr.AddrPort.Port())
 	})
@@ -99,14 +98,15 @@ func TestTraversalSeeds(t *testing.T) {
 		}
 		require.NoError(t, s.AddNode(known))
 
-		seeds, err := s.traversalSeeds()
+		seeds, err := s.TraversalStartingNodes()
 		require.NoError(t, err)
-		require.Equal(t, []krpc.NodeInfo{known}, seeds)
+		require.Len(t, seeds, 1)
+		require.Equal(t, known, *seeds[0].TryIntoNodeInfo())
 	})
 
 	t.Run("no nodes and no routers is an error", func(t *testing.T) {
 		s := mustNewServer(t)
-		_, err := s.traversalSeeds()
+		_, err := s.TraversalStartingNodes()
 		require.ErrorIs(t, err, ErrDHTNoInitialNodes)
 	})
 }
@@ -135,6 +135,19 @@ func TestRefreshBucket(t *testing.T) {
 		require.GreaterOrEqual(t, stats.NumResponses, uint32(1))
 		require.Zero(t, stats.NumFailures)
 		require.NotEmpty(t, s.Nodes(), "the responder should have been added to the table")
+	})
+
+	t.Run("queries a router at a public address", func(t *testing.T) {
+		// 192.0.2.1 is not private or loopback, so the BEP 42 check in the node filter applies to it.
+		router := netip.MustParseAddrPort("192.0.2.1:6881")
+		s := mustNewServer(t, OptionBootstrapFixedAddrs(NewAddr(router)))
+		binding := backgroundServe(t, s, mustListen("127.0.0.1:0")).(*socketbinding)
+
+		ctx, cancel := context.WithTimeout(t.Context(), 500*time.Millisecond)
+		defer cancel()
+
+		stats, _ := s.refreshBucket(ctx, binding, 0)
+		require.Equal(t, uint32(1), stats.NumAddrsTried, "the router must be queried, the node filter must not drop it")
 	})
 
 	t.Run("no seeds is an error", func(t *testing.T) {
