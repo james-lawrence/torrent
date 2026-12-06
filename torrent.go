@@ -1474,7 +1474,7 @@ func (t *torrent) announceToDht(ctx context.Context, s *dht.Server, impliedPort 
 	ctx, done := context.WithTimeout(ctx, 5*time.Minute)
 	defer done()
 
-	ps, err := s.AnnounceTraversal(ctx, t.md.ID, dht.AnnouncePeer(s, impliedPort))
+	ps, err := s.AnnounceTraversal(ctx, t.md.ID, impliedPort)
 	if err != nil {
 		return err
 	}

@@ -20,12 +20,11 @@ import (
 )
 
 type socketbinding struct {
-	pc               net.PacketConn
-	id               *atomic.Pointer[int160.T]
-	dynamicaddr      *atomic.Pointer[netip.AddrPort]
-	table            *table
-	log              logging
-	bootstrappingNow bool
+	pc          net.PacketConn
+	id          *atomic.Pointer[int160.T]
+	dynamicaddr *atomic.Pointer[netip.AddrPort]
+	table       *table
+	log         logging
 }
 
 func (b *socketbinding) logger() logging {

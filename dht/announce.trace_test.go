@@ -29,7 +29,7 @@ func TestAnnounceTraversalTrace(t *testing.T) {
 		backgroundServe(t, s, mustListen(":0"))
 		defer s.Close()
 
-		_, err = s.AnnounceTraversal(t.Context(), int160.Random(), AnnouncePeer(s, true))
+		_, err = s.AnnounceTraversal(t.Context(), int160.Random(), true)
 		require.ErrorIs(t, err, ErrDHTNoInitialNodes)
 	})
 
@@ -50,7 +50,7 @@ func TestAnnounceTraversalTrace(t *testing.T) {
 		backgroundServe(t, announcer, aconn)
 		defer announcer.Close()
 
-		a, err := announcer.AnnounceTraversal(t.Context(), int160.Random(), AnnouncePeer(announcer, true))
+		a, err := announcer.AnnounceTraversal(t.Context(), int160.Random(), true)
 		require.NoError(t, err)
 		defer a.Close()
 

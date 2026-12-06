@@ -31,7 +31,7 @@ import (
 	"github.com/james-lawrence/torrent/dht/krpc"
 	peer_store "github.com/james-lawrence/torrent/dht/peer-store"
 	"github.com/james-lawrence/torrent/dht/transactions"
-	"github.com/james-lawrence/torrent/dht/traversal"
+	"github.com/james-lawrence/torrent/dht/traversal2"
 	"github.com/james-lawrence/torrent/dht/types"
 	"github.com/james-lawrence/torrent/internal/langx"
 )
@@ -62,15 +62,14 @@ type Server struct {
 	bindings    []*socketbinding
 	passive     bool // never serve sockets, see OptionPassive.
 
-	mu            sync.RWMutex
-	wg            sync.WaitGroup
-	transactions  transactions.Dispatcher[*transaction]
-	closed        chan struct{}
-	tokenServer   tokenServer // Manages tokens we issue to our queriers.
-	stats         ServerStats
-	announceto    []PeerAnnounce
-	dnscache      dnscacher
-	lastBootstrap time.Time
+	mu           sync.RWMutex
+	wg           sync.WaitGroup
+	transactions transactions.Dispatcher[*transaction]
+	closed       chan struct{}
+	tokenServer  tokenServer // Manages tokens we issue to our queriers.
+	stats        ServerStats
+	announceto   []PeerAnnounce
+	dnscache     dnscacher
 
 	resolvepublicaddr PublicAddrPort
 	computeBestAddr   func(net.Addr) netip.AddrPort
@@ -843,22 +842,25 @@ func (qr QueryResult) ToError() error {
 	return nil
 }
 
-// Converts a Server QueryResult to a traversal.QueryResult.
-func (me QueryResult) TraversalQueryResult(addr krpc.NodeAddr) (ret traversal.QueryResult) {
+// Converts a Server QueryResult to a traversal2.QueryResult.
+func (me QueryResult) TraversalQueryResult(addr krpc.NodeAddr) (traversal2.QueryResult, error) {
 	r := me.Reply.R
 	if r == nil {
-		return
+		if err := me.ToError(); err != nil { // transport error (timeout, send failure).
+			return traversal2.QueryResult{}, err
+		}
+		if me.Reply.E != nil { // the remote answered with a krpc error, return what they sent.
+			return traversal2.QueryResult{}, *me.Reply.E
+		}
+		return traversal2.QueryResult{}, errors.New("reply missing response body") // neither R nor E: malformed.
 	}
-	ret.ResponseFrom = &krpc.NodeInfo{
-		Addr: addr,
-		ID:   r.ID,
-	}
-	ret.Nodes = r.Nodes
-	ret.Nodes6 = r.Nodes6
-	if r.Token != nil {
-		ret.ClosestData = *r.Token
-	}
-	return
+	return traversal2.QueryResult{
+		IP:           me.Reply.IP.AddrPort,
+		ResponseFrom: &krpc.NodeInfo{Addr: addr, ID: r.ID},
+		Nodes:        append(r.Nodes6, r.Nodes...),
+		Peers:        r.Values,
+		Token:        langx.Zero(r.Token),
+	}, nil
 }
 
 // The zero value for QueryInput uses reasonable/traditional defaults on Server methods.
@@ -1125,59 +1127,57 @@ func (s *Server) PeerStore() peer_store.Interface {
 	return s.peers
 }
 
-func (s *Server) refreshBucket(binding *socketbinding, bucketIndex int) *traversal.Stats {
+// refreshBucket walks find_node toward a random id inside the bucket until it is full and healthy.
+// Running this to completion with K matching the full-bucket size should result in a good, full
+// bucket, since the Server will add nodes that respond to its table to replace the bad ones we're
+// presumably refreshing.
+func (s *Server) refreshBucket(ctx context.Context, binding *socketbinding, bucketIndex int) (traversal2.Stats, error) {
 	id := binding.table.randomIdForBucket(binding.ID(), bucketIndex)
-	op := traversal.Start(traversal.OperationInput{
-		Target: id.AsByteArray(),
-		Alpha:  3,
-		// Running this to completion with K matching the full-bucket size should result in a good,
-		// full bucket, since the Server will add nodes that respond to its table to replace the bad
-		// ones we're presumably refreshing. It might be possible to terminate the traversal early
-		// as soon as the bucket is good.
-		K: binding.table.K(),
-		DoQuery: func(ctx context.Context, addr krpc.NodeAddr) traversal.QueryResult {
-			res := FindNode(ctx, s, NewAddr(addr.AddrPort), s.ID(addr.AddrPort).AsByteArray(), id, s.defaultWant)
+	seeds, err := s.traversalSeeds() // table nodes, or the routers when the table is empty.
+	if err != nil {
+		return traversal2.Stats{}, err
+	}
+
+	tr := traversal2.New(
+		id,
+		traversal2.QuerierFunc(func(ctx context.Context, addr krpc.NodeAddr, target int160.T, _ bool) (traversal2.QueryResult, error) {
+			res := FindNode(ctx, s, NewAddr(addr.AddrPort), s.ID(addr.AddrPort).AsByteArray(), target, s.defaultWant)
 			if err := res.Err; err != nil && !errors.Is(err, ErrTransactionTimeout) {
 				binding.logger().Printf("error doing find node while refreshing bucket: %v\n", err)
 			}
 			return res.TraversalQueryResult(addr)
-		},
-		NodeFilter: s.TraversalNodeFilter,
-	})
-	defer func() {
-		op.Stop()
-		<-op.Stopped()
-	}()
-	b := &binding.table.buckets[bucketIndex]
-wait:
-	for {
+		}),
+		traversal2.WithK(binding.table.K()),
+		traversal2.WithNodeFilter(s.TraversalNodeFilter),
+		traversal2.WithSeeds(seeds...),
+	)
+
+	for range tr.Results(ctx) {
 		if binding.shouldStopRefreshingBucket(bucketIndex) {
-			break wait
+			break
 		}
-
-		nodes := slicesx.MapTransform(func(n *node) types.AddrMaybeId {
-			return n.MaybeId()
-		}, slices.Collect(binding.notBadNodes())...)
-		op.AddNodes(nodes)
-		bucketChanged := b.changed.Signaled()
-		select {
-		case <-op.Stalled():
-			break wait
-		case <-bucketChanged:
-		case <-s.closed:
-		}
+		// replaces v1's bucketChanged wakeup.
+		tr.AddNodes(slicesx.MapTransform(func(n *node) krpc.NodeInfo {
+			return n.NodeInfo()
+		}, slices.Collect(binding.notBadNodes())...)...)
 	}
-	return op.Stats()
+
+	return tr.Stats(), tr.Err() // Err is only ever our ctx ending.
 }
 
-func (s *Server) shouldBootstrap() bool {
-	return s.lastBootstrap.IsZero() || time.Since(s.lastBootstrap) > 30*time.Minute
-}
+// traversalSeeds is TraversalStartingNodes as krpc.NodeInfo, ID-less routers get our own id.
+func (s *Server) traversalSeeds() ([]krpc.NodeInfo, error) {
+	nodes, err := s.TraversalStartingNodes()
+	if err != nil {
+		return nil, err
+	}
 
-func (s *Server) shouldBootstrapUnlocked() bool {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.shouldBootstrap()
+	return slicesx.MapTransform(func(n types.AddrMaybeId) krpc.NodeInfo {
+		if ni := n.TryIntoNodeInfo(); ni != nil { // has an id.
+			return *ni
+		}
+		return krpc.NodeInfo{Addr: n.Addr, ID: s.ID(n.Addr.AddrPort).AsByteArray()} // no id yet: ours.
+	}, nodes...), nil
 }
 
 // A routine that maintains the Server's routing table, by pinging questionable nodes, and
@@ -1186,41 +1186,19 @@ func (s *Server) shouldBootstrapUnlocked() bool {
 // started.
 func (s *Server) TableMaintainer(ctx context.Context) {
 	freq := rate.NewLimiter(rate.Every(5*time.Minute), 1)
-	logger := s.logger()
 	for {
 		if err := freq.Wait(ctx); err != nil {
 			log.Println("table maintenance failed", err)
 			return
 		}
 
-		if s.shouldBootstrapUnlocked() {
-			stats, err := s.Bootstrap(ctx)
-			if err != nil {
-				log.Printf("error bootstrapping during bucket refresh: %v\n", err)
-				continue
-			}
-			logger.Printf("bucket refresh bootstrap stats: %v\n", stats)
-		}
-
 		s.mu.RLock()
 		bindings := slices.Clone(s.bindings)
 		s.mu.RUnlock()
 		for _, binding := range bindings {
-			for i := range binding.table.buckets {
-				binding.pingQuestionableNodesInBucket(s, i)
-				if binding.shouldStopRefreshingBucket(i) {
-					continue
-				}
-				logger.Printf("refreshing bucket %v\n", i)
-				stats := s.refreshBucket(binding, i)
-				logger.Printf("finished refreshing bucket %v: %v\n", i, stats)
-				if !binding.shouldStopRefreshingBucket(i) {
-					// Presumably we couldn't fill the bucket anymore, so assume we're as deep in the
-					// available node space as we can go.
-					break
-				}
-			}
+			s.refreshBuckets(ctx, binding)
 		}
+
 		select {
 		case <-s.closed:
 			return
@@ -1229,6 +1207,33 @@ func (s *Server) TableMaintainer(ctx context.Context) {
 		case <-time.After(time.Minute):
 		}
 	}
+}
+
+// refreshBuckets pings and refreshes the unhealthy buckets of a binding, shared by
+// TableMaintainer and Bootstrap.
+func (s *Server) refreshBuckets(ctx context.Context, binding *socketbinding) (total traversal2.Stats) {
+	logger := s.logger()
+	for i := range binding.table.buckets {
+		binding.pingQuestionableNodesInBucket(s, i)
+		if binding.shouldStopRefreshingBucket(i) {
+			continue
+		}
+
+		logger.Printf("refreshing bucket %v\n", i)
+		stats, err := s.refreshBucket(ctx, binding, i)
+		if err != nil { // seeds unavailable (DNS, no routers) or our ctx ended.
+			binding.logger().Printf("error refreshing bucket %d: %v\n", i, err)
+		}
+		logger.Printf("finished refreshing bucket %v: %v\n", i, stats)
+		total = total.Add(stats)
+
+		if !binding.shouldStopRefreshingBucket(i) {
+			// Presumably we couldn't fill the bucket anymore, so assume we're as deep in the
+			// available node space as we can go.
+			break
+		}
+	}
+	return total
 }
 
 // Whether we should consider a node for contact based on its address and possible ID.

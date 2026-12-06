@@ -31,7 +31,7 @@ func traceDHTOutcome(err error) string {
 func DHTAnnounceOnce(ctx context.Context, d *dht.Server, id int160.T) (err error) {
 	// log.Println("dht announced initiated", id, d.DynamicAddrPort())
 	// defer log.Println("dht announced completed", id, d.DynamicAddrPort())
-	announced, err := d.AnnounceTraversal(ctx, id, dht.AnnouncePeer(d, false))
+	announced, err := d.AnnounceTraversal(ctx, id, false)
 	if err != nil {
 		return errorsx.Wrapf(err, "dht failed to announce: %s", id)
 	}
@@ -57,7 +57,7 @@ type announceseq struct {
 	failed    error
 }
 
-func (t announceseq) Each(ctx context.Context) iter.Seq[dht.PeersValues] {
+func (t *announceseq) Each(ctx context.Context) iter.Seq[dht.PeersValues] {
 	return func(yield func(dht.PeersValues) bool) {
 		defer t.announced.Close()
 		for {
@@ -81,7 +81,7 @@ func (t *announceseq) Err() error {
 }
 
 func DHTAnnounce(ctx context.Context, d *dht.Server, id int160.T) (iterx.Seq[dht.PeersValues], error) {
-	announced, err := d.AnnounceTraversal(ctx, id, dht.AnnouncePeer(d, false))
+	announced, err := d.AnnounceTraversal(ctx, id, false)
 	if err != nil {
 		return nil, errorsx.Wrapf(err, "dht failed to announce: %s", id)
 	}

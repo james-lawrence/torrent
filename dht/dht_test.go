@@ -121,7 +121,7 @@ func TestAnnounceTimeout(t *testing.T) {
 
 	ctx, done := context.WithTimeout(ctx, 300*time.Millisecond)
 	defer done()
-	a, err := s.AnnounceTraversal(ctx, int160.FromByteString("12341234123412341234"), AnnouncePeer(s, true))
+	a, err := s.AnnounceTraversal(ctx, int160.FromByteString("12341234123412341234"), true)
 	assert.NoError(t, err)
 	<-a.Peers
 	a.Close()
@@ -271,7 +271,7 @@ func TestBadGetPeersResponse(t *testing.T) {
 		_, err = pc.WriteTo(b, addr)
 		require.NoError(t, err)
 	}()
-	a, err := s.AnnounceTraversal(ctx, int160.Zero(), AnnouncePeer(s, true))
+	a, err := s.AnnounceTraversal(ctx, int160.Zero(), true)
 	require.NoError(t, err)
 	// Drain the Announce until it closes.
 	for range a.Peers {
