@@ -155,7 +155,7 @@ func TestAddNode_IPv4IPv6Split(t *testing.T) {
 		{ID: int160.Random().AsByteArray(), Addr: krpc.NewNodeAddrFromAddrPort(netip.MustParseAddrPort("[::1]:6882"))},
 	}
 
-	require.NoError(t, s.AddNode(slicesx.MapTransform(NodeFromKRPC, append(v4nodes, v6nodes...)...)...))
+	require.NoError(t, s.AddNode(slicesx.MapTransform(func(ni krpc.NodeInfo) *node { return NodeFromKRPC(ni) }, append(v4nodes, v6nodes...)...)...))
 
 	require.Equal(t, 2, b4.Routing().numNodes())
 	require.Equal(t, 2, b6.Routing().numNodes())
