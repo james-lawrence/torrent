@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/james-lawrence/torrent/bencode"
+	"github.com/james-lawrence/torrent/internal/asynccompute"
 	"github.com/james-lawrence/torrent/internal/atomicx"
 	"github.com/james-lawrence/torrent/internal/errorsx"
 	"github.com/james-lawrence/torrent/internal/netx"
@@ -98,6 +99,15 @@ type Server struct {
 	debug logging
 
 	mux Muxer
+
+	// bounded pool for pings, prevents a burst of questionable nodes from spawning a goroutine each.
+	pings *asynccompute.Pool[pingjob]
+}
+
+// pingjob is a unit of work for the ping pool.
+type pingjob struct {
+	timeout time.Duration // how long the ping may run once a worker picks it up.
+	do      func(ctx context.Context) error
 }
 
 func (s *Server) numGoodNodes() (num int) {
@@ -212,6 +222,14 @@ func NewServer(k int, options ...Option) (s *Server, err error) {
 		log:               discard{},
 		debug:             discard{},
 		hookQuery:         func(source netip.AddrPort, query *krpc.Msg) (propagate bool) { return true },
+		pings: asynccompute.New(
+			func(ctx context.Context, j pingjob) error {
+				ctx, done := context.WithTimeout(ctx, j.timeout)
+				defer done()
+				return j.do(ctx)
+			},
+			asynccompute.Backlog[pingjob](128),
+		),
 	}, options...))
 
 	if _, err = rand.Read(s.tokenServer.secret); err != nil {
@@ -562,7 +580,14 @@ func (s *Server) AddNode(nis ...krpc.NodeInfo) error {
 
 	for _, ni := range nis {
 		if id := int160.FromByteArray(ni.ID); id.IsZero() {
-			go s.Ping(ni.Addr.AddrPort)
+			// the ping pool is closed along with the server.
+			if s.isClosed() {
+				return nil
+			}
+
+			errorsx.Log(s.pings.Run(context.Background(), pingjob{timeout: 30 * time.Second, do: func(ctx context.Context) error {
+				return s.PingQueryInput(ctx, ni.Addr.AddrPort, QueryInput{}).Err
+			}}))
 			continue
 		}
 
@@ -1027,6 +1052,10 @@ func (s *Server) Close() {
 		b.pc.Close()
 	}
 	s.wg.Wait()
+
+	sctx, done := context.WithTimeout(context.Background(), 15*time.Second)
+	defer done()
+	errorsx.Log(asynccompute.Shutdown(sctx, s.pings))
 }
 
 func (s *Server) GetPeers(
@@ -1102,20 +1131,6 @@ func (s *Server) TraversalStartingNodes() (nodes []types.AddrMaybeId, err error)
 	return nodes, nil
 }
 
-func (s *Server) AddNodesFromFile(fileName string) (added int, err error) {
-	ns, err := ReadNodesFromFile(fileName)
-	if err != nil {
-		log.Println("failed to read peers", err)
-		return
-	}
-
-	if s.AddNode(ns...) == nil {
-		added += len(ns)
-	}
-
-	return added, nil
-}
-
 func (s *Server) logger() logging {
 	return s.log
 }
@@ -1183,6 +1198,25 @@ func (s *Server) walkFindNode(ctx context.Context, binding *socketbinding, targe
 // having set it up. It is not necessary to explicitly Bootstrap the Server once this routine has
 // started.
 func (s *Server) TableMaintainer(ctx context.Context) {
+	if s.isClosed() {
+		return
+	}
+
+	// tracked so Close waits for the maintainer before closing the ping pool it submits to.
+	s.wg.Add(1)
+	defer s.wg.Done()
+
+	// the maintainer must stop promptly on Close, even in the middle of a pass.
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	go func() {
+		select {
+		case <-s.closed:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+
 	freq := rate.NewLimiter(rate.Every(5*time.Minute), 1)
 	for {
 		if err := freq.Wait(ctx); err != nil {
@@ -1221,7 +1255,7 @@ func (s *Server) refreshBuckets(ctx context.Context, binding *socketbinding) (to
 	total = total.Add(stats)
 
 	for i := range binding.table.buckets {
-		binding.pingQuestionableNodesInBucket(s, i)
+		binding.pingQuestionableNodesInBucket(ctx, s, i)
 		if binding.shouldStopRefreshingBucket(i) {
 			continue
 		}

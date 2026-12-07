@@ -159,23 +159,29 @@ func (binding *socketbinding) shouldStopRefreshingBucket(bucketIndex int) bool {
 	})
 }
 
-func (binding *socketbinding) pingQuestionableNodesInBucket(q Queryer, bucketIndex int) {
+func (binding *socketbinding) pingQuestionableNodesInBucket(ctx context.Context, s *Server, bucketIndex int) {
 	b := &binding.table.buckets[bucketIndex]
 	root := binding.ID()
 	var wg sync.WaitGroup
 	b.EachNode(func(n *node) bool {
-		if binding.table.isQuestionable(root, n) {
-			wg.Add(1)
-			go func() {
-				defer wg.Done()
-				ctx, done := context.WithTimeout(context.Background(), 15*time.Second)
-				defer done()
-				err := binding.questionableNodePing(ctx, q, n.Addr, n.Id.AsByteArray()).Err
-				if err != nil {
-					binding.logger().Printf("error pinging questionable node in bucket %v: %v", bucketIndex, err)
-				}
-			}()
+		if !binding.table.isQuestionable(root, n) {
+			return true
 		}
+
+		wg.Add(1)
+		err := s.pings.Run(ctx, pingjob{timeout: 15 * time.Second, do: func(ctx context.Context) error {
+			defer wg.Done()
+			err := binding.questionableNodePing(ctx, s, n.Addr, n.Id.AsByteArray()).Err
+			if err != nil {
+				binding.logger().Printf("error pinging questionable node in bucket %v: %v", bucketIndex, err)
+			}
+			return nil
+		}})
+		if err != nil {
+			wg.Done()
+			return false
+		}
+
 		return true
 	})
 	wg.Wait()
