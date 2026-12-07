@@ -1,7 +1,10 @@
+// Package asynccompute provides a pool of workers for running work in the background.
 package asynccompute
 
 import (
 	"context"
+	"errors"
+	"io"
 	"runtime"
 	"sync"
 	"sync/atomic"
@@ -10,15 +13,18 @@ import (
 	"github.com/james-lawrence/torrent/internal/langx"
 )
 
-// pool of workers
+// Pool of workers.
 type Pool[T any] struct {
 	workers  int
 	shutdown sync.WaitGroup // track active compute routines
+	closed   sync.Once      // guards closing queued so Close is idempotent
 	async    func(ctx context.Context, w T) error
 	queued   chan pending
 	failed   atomic.Pointer[error]
 }
 
+// Run queues the workload, it blocks while the backlog is full. the context given is the one
+// the workload is run with. Run must not be called once the pool is closed.
 func (t *Pool[T]) Run(ctx context.Context, w T) error {
 	// checked up front rather than left to the select below: once ctx is
 	// already done, the send on t.queued is typically also ready (it only
@@ -37,19 +43,33 @@ func (t *Pool[T]) Run(ctx context.Context, w T) error {
 	}
 }
 
+// Close stops accepting workloads and waits for the queued ones to complete, returning the first failure.
 func (t *Pool[T]) Close() error {
-	close(t.queued)
+	return t.CloseWithError(nil)
+}
+
+// CloseWithError is Close for a pool that is closed because of err, i.e. the producer feeding it failed. a non-nil err
+// counts as a failure of the pool like one of the workloads, the first failure is the one returned.
+func (t *Pool[T]) CloseWithError(err error) error {
+	if err != nil {
+		t.failed.CompareAndSwap(nil, &err)
+	}
+
+	t.closed.Do(func() { close(t.queued) })
 	t.shutdown.Wait()
 	return langx.Zero(t.failed.Load())
 }
 
 func (t *Pool[T]) init() *Pool[T] {
 	t.shutdown.Add(int(t.workers))
-	for i := 0; i < t.workers; i++ {
+	for range t.workers {
 		go func() {
 			defer t.shutdown.Done()
 			for pending := range t.queued {
-				t.failed.CompareAndSwap(nil, new(errorsx.LogErr(pending.workload())))
+				// only record failures, a successful workload must not mask a later error.
+				if cause := errorsx.LogErr(pending.workload()); cause != nil {
+					t.failed.CompareAndSwap(nil, &cause)
+				}
 			}
 		}()
 	}
@@ -63,15 +83,19 @@ type pending struct {
 
 type Option[T any] func(*Pool[T])
 
+// Backlog is how many workloads can be queued before Run blocks. n == 0 falls back to
+// runtime.NumCPU(), since an unbuffered queue paired with the default worker count can deadlock.
 func Backlog[T any](n uint16) Option[T] {
 	return func(p *Pool[T]) {
-		p.queued = make(chan pending, n)
+		p.queued = make(chan pending, langx.FirstNonZero(n, uint16(runtime.NumCPU())))
 	}
 }
 
+// Workers is how many workloads run concurrently. n == 0 falls back to runtime.NumCPU(),
+// since zero workers would leave queued workloads unprocessed forever.
 func Workers[T any](n uint16) Option[T] {
 	return func(p *Pool[T]) {
-		p.workers = int(n)
+		p.workers = int(langx.FirstNonZero(n, uint16(runtime.NumCPU())))
 	}
 }
 
@@ -92,14 +116,26 @@ func New[T any](async func(ctx context.Context, w T) error, options ...Option[T]
 		init()
 }
 
-// gracefully shutdown by invoking close and waiting until all workers
-// complete or the context times out.
-func Shutdown[T any](ctx context.Context, p *Pool[T]) error {
-	dctx, cancelled := context.WithCancelCause(ctx)
-	go func() {
-		cancelled(p.Close())
-	}()
+// gracefully shutdown by invoking close on each pool, in the order given, and waiting until its workers complete or
+// the context times out. the order is the dependency order: a pool whose workloads feed another is shut down before it.
+// a pool that fails does not stop the others from being shut down, the failures are joined. when the context ends the
+// pools that are not closed yet are left alone, closing one while the one feeding it still runs would break it.
+func Shutdown(ctx context.Context, pools ...io.Closer) error {
+	var failed error
 
-	<-dctx.Done()
-	return errorsx.Ignore(context.Cause(dctx), context.Canceled)
+	for _, p := range pools {
+		dctx, cancelled := context.WithCancelCause(ctx)
+		go func() {
+			cancelled(p.Close())
+		}()
+
+		<-dctx.Done()
+		failed = errors.Join(failed, errorsx.Ignore(context.Cause(dctx), context.Canceled))
+
+		if ctx.Err() != nil {
+			break
+		}
+	}
+
+	return failed
 }
