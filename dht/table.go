@@ -186,8 +186,11 @@ func (tbl *table) isGood(root int160.T, n *node) bool {
 		return false
 	}
 
-	return time.Since(n.lastGotResponse) < 15*time.Minute ||
-		!n.lastGotResponse.IsZero() && time.Since(n.lastGotQuery) < 15*time.Minute
+	if time.Since(n.lastGotResponse) < 15*time.Minute {
+		return true
+	}
+
+	return !n.lastGotResponse.IsZero() && time.Since(n.lastGotQuery) < 15*time.Minute
 }
 
 func (tbl *table) isQuestionable(root int160.T, n *node) bool {
