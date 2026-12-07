@@ -60,6 +60,6 @@ func (t metadatafilestore) Delete(id int160.T) error {
 	return errorsx.Ignore(os.Remove(t.path(id)), fs.ErrNotExist)
 }
 
-func (t metadatafilestore) Each()iter.Seq[int160.T] {
+func (t metadatafilestore) Each() iter.Seq[int160.T] {
 	return mse.DirectoryNameSecrets(t.root)
 }
