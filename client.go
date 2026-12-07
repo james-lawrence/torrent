@@ -253,9 +253,8 @@ func NewClient(cfg *ClientConfig) (_ *Client, err error) {
 		torrents: NewCache(cfg.defaultMetadata, NewBitmapCache(cfg.defaultCacheDirectory)),
 		_mu:      &sync.RWMutex{},
 		dialing:  netx.NewRacing(cfg.dialPoolSize),
-		// our own addresses do not stop being ours, so this never expires.
-		self: connections.NewBloomBanIP(math.MaxInt64),
-		dht:  d,
+		self:     connections.NewBloomBanIP(math.MaxInt64),
+		dht:      d,
 	}
 
 	defer func() {
