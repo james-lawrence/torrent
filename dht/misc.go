@@ -5,6 +5,7 @@ import (
 	"net"
 
 	"github.com/james-lawrence/torrent/dht/int160"
+	"github.com/james-lawrence/torrent/dht/krpc"
 )
 
 func mustListen(addr string) net.PacketConn {
@@ -15,10 +16,10 @@ func mustListen(addr string) net.PacketConn {
 	return ret
 }
 
-func addrResolver(addr string) func(context.Context, dnscacher) ([]Addr, error) {
-	return func(context.Context, dnscacher) ([]Addr, error) {
+func addrResolver(addr string) StartingNodesGetter {
+	return func(context.Context, dnscacher) ([]*node, error) {
 		ua, err := net.ResolveUDPAddr("udp", addr)
-		return []Addr{NewAddr(ua.AddrPort())}, err
+		return []*node{NodeFromAddr(NewAddr(ua.AddrPort()), krpc.ID{})}, err
 	}
 }
 

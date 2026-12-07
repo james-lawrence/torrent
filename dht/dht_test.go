@@ -229,13 +229,13 @@ func TestResolveBadAddr(t *testing.T) {
 	assert.False(t, validNodeAddr(ua))
 }
 
-func TestGlobalBootstrapAddrs(t *testing.T) {
-	addrs, err := GlobalBootstrapAddrs(t.Context(), net.DefaultResolver)
+func TestGlobalBootstrapNodes(t *testing.T) {
+	nodes, err := GlobalBootstrapNodes(t.Context(), net.DefaultResolver)
 	if err != nil {
 		t.Skip(err)
 	}
-	for _, a := range addrs {
-		t.Log(a)
+	for _, n := range nodes {
+		t.Log(n.Addr)
 	}
 }
 

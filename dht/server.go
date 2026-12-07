@@ -1117,13 +1117,19 @@ func (s *Server) TraversalStartingNodes() (nodes []types.AddrMaybeId, err error)
 		// resolve, transmit or receive on the network. Nodes currently don't get expired from the
 		// table, so once we have some entries, we should never have to fallback.
 		// s.logger().Println("falling back on starting nodes")
-		addrs, err := fn(context.Background(), s.dnscache)
+		starting, err := fn(context.Background(), s.dnscache)
 		if err != nil {
 			return nil, errorsx.Wrap(err, "getting starting nodes")
 		}
 
-		for _, a := range addrs {
-			nodes = append(nodes, types.AddrMaybeId{Addr: a.KRPC()})
+		for _, n := range starting {
+			nodes = append(nodes, n.MaybeId())
+
+			// nodes with an id (i.e. restored from a previous run) belong in the table, not only
+			// in the traversal. the ones without are routers, only good for starting a traversal.
+			if !n.Id.IsZero() {
+				errorsx.Log(errorsx.Wrap(s.AddNode(n), "unable to add starting node"))
+			}
 		}
 	}
 
