@@ -514,11 +514,13 @@ func (s *Server) processPacket(ctx context.Context, binding *socketbinding, b []
 	// s.logger().Printf("received response for transaction %q from %v\n", d.T, addr)
 	go t.handleResponse(b, d)
 
-	_ = binding.updateNode(addr, d.SenderID(), !d.ReadOnly, func(n *node) {
-		n.lastGotResponse = time.Now()
-		n.failedLastQuestionablePing = false
-		n.numReceivesFrom++
-	})
+	if id := d.SenderID(); id != nil {
+		_ = binding.updateNode(NodeFromAddr(addr, *id), !d.ReadOnly, func(n *node) {
+			n.lastGotResponse = time.Now()
+			n.failedLastQuestionablePing = false
+			n.numReceivesFrom++
+		})
+	}
 }
 
 func (s *Server) serve(ctx context.Context, binding *socketbinding) error {
@@ -568,30 +570,29 @@ func (s *Server) ipBlocked(ip net.IP) (blocked bool) {
 }
 
 // Adds directly to the node table.
-func (s *Server) AddNode(nis ...krpc.NodeInfo) error {
-	addnode := func(n krpc.NodeInfo) error {
-		addr := NewAddr(n.Addr.AddrPort)
-		b := s.Binding(n.Addr.AddrPort)
+func (s *Server) AddNode(nodes ...*node) error {
+	addnode := func(n *node) error {
+		b := s.Binding(n.Addr.AddrPort())
 		if b == nil {
 			return nil
 		}
-		return b.updateNode(addr, &n.ID, true, func(*node) {})
+		return b.updateNode(n, true, func(*node) {})
 	}
 
-	for _, ni := range nis {
-		if id := int160.FromByteArray(ni.ID); id.IsZero() {
+	for _, n := range nodes {
+		if n.Id.IsZero() {
 			// the ping pool is closed along with the server.
 			if s.isClosed() {
 				return nil
 			}
 
 			errorsx.Log(s.pings.Run(context.Background(), pingjob{timeout: 30 * time.Second, do: func(ctx context.Context) error {
-				return s.PingQueryInput(ctx, ni.Addr.AddrPort, QueryInput{}).Err
+				return s.PingQueryInput(ctx, n.Addr.AddrPort(), QueryInput{}).Err
 			}}))
 			continue
 		}
 
-		if err := addnode(ni); err != nil {
+		if err := addnode(n); err != nil {
 			return err
 		}
 	}
@@ -674,10 +675,12 @@ func (s *Server) handleQuery(ctx context.Context, binding *socketbinding, source
 		fn      Handler
 	)
 
-	_ = binding.updateNode(source, m.SenderID(), !m.ReadOnly, func(n *node) {
-		n.lastGotQuery = time.Now()
-		n.numReceivesFrom++
-	})
+	if id := m.SenderID(); id != nil {
+		_ = binding.updateNode(NodeFromAddr(source, *id), !m.ReadOnly, func(n *node) {
+			n.lastGotQuery = time.Now()
+			n.numReceivesFrom++
+		})
+	}
 
 	propagate := s.hookQuery(source.AddrPort(), &m)
 	if !propagate {

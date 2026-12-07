@@ -705,7 +705,7 @@ func (cl *Client) AddDHTNodes(nodes []string) {
 		ni := krpc.NodeInfo{
 			Addr: krpc.NewNodeAddrFromAddrPort(addrport),
 		}
-		cl.dht.AddNode(ni)
+		cl.dht.AddNode(dht.NodeFromKRPC(ni))
 	}
 }
 

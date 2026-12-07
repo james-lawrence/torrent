@@ -24,8 +24,7 @@ func TestUpdateNodeRejectsUnreachableAddress(t *testing.T) {
 
 		binding := b.(*socketbinding)
 		err = binding.updateNode(
-			NewAddr(netip.MustParseAddrPort("192.168.1.1:12345")),
-			&id,
+			NodeFromAddr(NewAddr(netip.MustParseAddrPort("192.168.1.1:12345")), id),
 			false,
 			func(*node) {},
 		)
@@ -44,8 +43,7 @@ func TestUpdateNodeRejectsUnreachableAddress(t *testing.T) {
 
 		binding := b.(*socketbinding)
 		err = binding.updateNode(
-			NewAddr(netip.MustParseAddrPort("[2a00:1370:81ac:820:4dea:ca75:322:3d54]:12345")),
-			&id,
+			NodeFromAddr(NewAddr(netip.MustParseAddrPort("[2a00:1370:81ac:820:4dea:ca75:322:3d54]:12345")), id),
 			false,
 			func(*node) {},
 		)
@@ -64,8 +62,7 @@ func TestUpdateNodeRejectsUnreachableAddress(t *testing.T) {
 
 		binding := b.(*socketbinding)
 		err = binding.updateNode(
-			NewAddr(netip.MustParseAddrPort("[2001:db8::1]:12345")),
-			&id,
+			NodeFromAddr(NewAddr(netip.MustParseAddrPort("[2001:db8::1]:12345")), id),
 			false,
 			func(*node) {},
 		)
@@ -84,8 +81,7 @@ func TestUpdateNodeRejectsUnreachableAddress(t *testing.T) {
 
 		binding := b.(*socketbinding)
 		err = binding.updateNode(
-			NewAddr(netip.MustParseAddrPort("192.168.1.1:12345")),
-			&id,
+			NodeFromAddr(NewAddr(netip.MustParseAddrPort("192.168.1.1:12345")), id),
 			false,
 			func(*node) {},
 		)
@@ -104,8 +100,7 @@ func TestUpdateNodeRejectsUnreachableAddress(t *testing.T) {
 
 		binding := b.(*socketbinding)
 		err = binding.updateNode(
-			NewAddr(netip.MustParseAddrPort("[::1]:12345")),
-			&id,
+			NodeFromAddr(NewAddr(netip.MustParseAddrPort("[::1]:12345")), id),
 			false,
 			func(*node) {},
 		)
@@ -124,8 +119,7 @@ func TestUpdateNodeRejectsUnreachableAddress(t *testing.T) {
 
 		binding := b.(*socketbinding)
 		err = binding.updateNode(
-			NewAddr(netip.MustParseAddrPort("127.0.0.1:12345")),
-			&id,
+			NodeFromAddr(NewAddr(netip.MustParseAddrPort("127.0.0.1:12345")), id),
 			false,
 			func(*node) {},
 		)

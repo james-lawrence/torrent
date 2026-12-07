@@ -7,6 +7,7 @@ import (
 
 	"github.com/james-lawrence/torrent/dht/int160"
 	"github.com/james-lawrence/torrent/dht/krpc"
+	"github.com/james-lawrence/torrent/internal/slicesx"
 	"github.com/stretchr/testify/require"
 )
 
@@ -109,7 +110,7 @@ func TestAddNode_RoutesIPv4ToIPv4Table(t *testing.T) {
 		ID:   int160.Random().AsByteArray(),
 		Addr: krpc.NewNodeAddrFromAddrPort(netip.MustParseAddrPort("127.0.0.2:6881")),
 	}
-	require.NoError(t, s.AddNode(ni))
+	require.NoError(t, s.AddNode(NodeFromKRPC(ni)))
 
 	require.Equal(t, 1, b4.Routing().numNodes())
 	require.Equal(t, 0, b6.Routing().numNodes())
@@ -129,7 +130,7 @@ func TestAddNode_RoutesIPv6ToIPv6Table(t *testing.T) {
 		ID:   int160.Random().AsByteArray(),
 		Addr: krpc.NewNodeAddrFromAddrPort(netip.MustParseAddrPort("[::1]:6881")),
 	}
-	require.NoError(t, s.AddNode(ni))
+	require.NoError(t, s.AddNode(NodeFromKRPC(ni)))
 
 	require.Equal(t, 0, b4.Routing().numNodes())
 	require.Equal(t, 1, b6.Routing().numNodes())
@@ -154,7 +155,7 @@ func TestAddNode_IPv4IPv6Split(t *testing.T) {
 		{ID: int160.Random().AsByteArray(), Addr: krpc.NewNodeAddrFromAddrPort(netip.MustParseAddrPort("[::1]:6882"))},
 	}
 
-	require.NoError(t, s.AddNode(append(v4nodes, v6nodes...)...))
+	require.NoError(t, s.AddNode(slicesx.MapTransform(NodeFromKRPC, append(v4nodes, v6nodes...)...)...))
 
 	require.Equal(t, 2, b4.Routing().numNodes())
 	require.Equal(t, 2, b6.Routing().numNodes())
@@ -174,7 +175,7 @@ func TestAddNode_NoBindingForScope(t *testing.T) {
 		ID:   int160.Random().AsByteArray(),
 		Addr: krpc.NewNodeAddrFromAddrPort(netip.MustParseAddrPort("8.8.8.8:6881")),
 	}
-	require.NoError(t, s.AddNode(ni))
+	require.NoError(t, s.AddNode(NodeFromKRPC(ni)))
 	require.Equal(t, 0, b4.Routing().numNodes())
 }
 
@@ -201,7 +202,7 @@ func TestSocketBinding_DynamicAddrEnforcesIPFamily(t *testing.T) {
 		ID:   int160.Random().AsByteArray(),
 		Addr: krpc.NewNodeAddrFromAddrPort(netip.MustParseAddrPort("127.0.0.10:6881")),
 	}
-	require.NoError(t, s.AddNode(ni4))
+	require.NoError(t, s.AddNode(NodeFromKRPC(ni4)))
 	require.Equal(t, 1, b4.Routing().numNodes())
 	require.Equal(t, 0, b6.Routing().numNodes())
 
@@ -210,7 +211,7 @@ func TestSocketBinding_DynamicAddrEnforcesIPFamily(t *testing.T) {
 		ID:   int160.Random().AsByteArray(),
 		Addr: krpc.NewNodeAddrFromAddrPort(netip.MustParseAddrPort("[::1]:6881")),
 	}
-	require.NoError(t, s.AddNode(ni6))
+	require.NoError(t, s.AddNode(NodeFromKRPC(ni6)))
 	require.Equal(t, 1, b4.Routing().numNodes())
 	require.Equal(t, 1, b6.Routing().numNodes())
 
@@ -219,7 +220,7 @@ func TestSocketBinding_DynamicAddrEnforcesIPFamily(t *testing.T) {
 		ID:   int160.Random().AsByteArray(),
 		Addr: krpc.NewNodeAddrFromAddrPort(netip.MustParseAddrPort("[::ffff:127.0.0.10]:6881")),
 	}
-	require.NoError(t, s.AddNode(ni4in6))
+	require.NoError(t, s.AddNode(NodeFromKRPC(ni4in6)))
 	require.Equal(t, 2, b4.Routing().numNodes())
 	require.Equal(t, 1, b6.Routing().numNodes())
 }
@@ -241,7 +242,7 @@ func TestSocketBinding_IP6OnlyDynamicAddrEnforcesIPFamily(t *testing.T) {
 		ID:   int160.Random().AsByteArray(),
 		Addr: krpc.NewNodeAddrFromAddrPort(netip.MustParseAddrPort("127.0.0.10:6881")),
 	}
-	require.NoError(t, s.AddNode(ni4))
+	require.NoError(t, s.AddNode(NodeFromKRPC(ni4)))
 	require.Equal(t, 0, b6.Routing().numNodes())
 
 	// An IPv6 node is only added to the IPv6 binding's table.
@@ -249,7 +250,7 @@ func TestSocketBinding_IP6OnlyDynamicAddrEnforcesIPFamily(t *testing.T) {
 		ID:   int160.Random().AsByteArray(),
 		Addr: krpc.NewNodeAddrFromAddrPort(netip.MustParseAddrPort("[::1]:6881")),
 	}
-	require.NoError(t, s.AddNode(ni6))
+	require.NoError(t, s.AddNode(NodeFromKRPC(ni6)))
 	require.Equal(t, 1, b6.Routing().numNodes())
 
 	// An IPv4-in-IPv6 node → Reachable() unmaps it → no binding → not added.
@@ -257,7 +258,7 @@ func TestSocketBinding_IP6OnlyDynamicAddrEnforcesIPFamily(t *testing.T) {
 		ID:   int160.Random().AsByteArray(),
 		Addr: krpc.NewNodeAddrFromAddrPort(netip.MustParseAddrPort("[::ffff:127.0.0.10]:6881")),
 	}
-	require.NoError(t, s.AddNode(ni4in6))
+	require.NoError(t, s.AddNode(NodeFromKRPC(ni4in6)))
 	require.Equal(t, 1, b6.Routing().numNodes())
 }
 

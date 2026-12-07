@@ -96,7 +96,7 @@ func TestTraversalSeeds(t *testing.T) {
 			ID:   krpc.ID(int160.Random().Bytes()),
 			Addr: krpc.NewNodeAddrFromAddrPort(netip.MustParseAddrPort("127.0.0.1:6000")),
 		}
-		require.NoError(t, s.AddNode(known))
+		require.NoError(t, s.AddNode(NodeFromKRPC(known)))
 
 		seeds, err := s.TraversalStartingNodes()
 		require.NoError(t, err)

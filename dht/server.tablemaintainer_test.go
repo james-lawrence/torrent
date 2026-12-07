@@ -52,9 +52,9 @@ func TestServerTableMaintainer(t *testing.T) {
 		s.Close()
 
 		require.NotPanics(t, func() {
-			require.NoError(t, s.AddNode(krpc.NodeInfo{
+			require.NoError(t, s.AddNode(NodeFromKRPC(krpc.NodeInfo{
 				Addr: krpc.NewNodeAddrFromAddrPort(netip.MustParseAddrPort("127.0.0.1:6881")),
-			}))
+			})))
 		})
 	})
 }

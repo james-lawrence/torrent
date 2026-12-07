@@ -14,6 +14,16 @@ type nodeKey struct {
 	Id   int160.T
 }
 
+// NodeFromAddr creates a node for the address and id with no history, as seen by a remote peer.
+func NodeFromAddr(addr Addr, id krpc.ID) *node {
+	return &node{nodeKey: nodeKey{Addr: addr, Id: int160.FromByteArray(id)}}
+}
+
+// NodeFromKRPC creates a node from the wire representation with no history.
+func NodeFromKRPC(ni krpc.NodeInfo) *node {
+	return NodeFromAddr(NewAddr(ni.Addr.AddrPort), ni.ID)
+}
+
 type node struct {
 	nodeKey
 

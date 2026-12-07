@@ -114,31 +114,23 @@ func (b *socketbinding) notBadNodes() iter.Seq[*node] {
 }
 
 // updateNode updates the node in this binding's routing table, adding it if appropriate.
-func (b *socketbinding) updateNode(addr Addr, id *krpc.ID, tryAdd bool, update func(*node)) (err error) {
-	if id == nil {
-		return errors.New("id is nil")
-	}
-
-	if bestaddr := b.AddrPort(); !netx.Reachable(addr.AddrPort(), bestaddr) {
-		return fmt.Errorf("node not allowed in this table: %s - %s", bestaddr, addr.AddrPort())
+func (b *socketbinding) updateNode(u *node, tryAdd bool, update func(*node)) (err error) {
+	if bestaddr := b.AddrPort(); !netx.Reachable(u.Addr.AddrPort(), bestaddr) {
+		return fmt.Errorf("node not allowed in this table: %s - %s", bestaddr, u.Addr.AddrPort())
 	}
 
 	root := langx.Zero(b.id.Load())
-	_id := int160.FromByteArray(*id)
-	n := b.table.getNode(root, addr, _id)
+	n := b.table.getNode(root, u.Addr, u.Id)
 	missing := n == nil
 
 	if missing {
 		if !tryAdd {
 			return errors.New("node not present and add flag false")
 		}
-		if _id == root {
+		if u.Id == root {
 			return errors.New("can't store own id in routing table")
 		}
-		n = &node{nodeKey: nodeKey{
-			Id:   _id,
-			Addr: addr,
-		}}
+		n = u
 	}
 
 	update(n)
@@ -200,7 +192,7 @@ func (binding *socketbinding) questionableNodePing(ctx context.Context, q Querye
 	if res.Err == nil && res.Reply.R != nil {
 		binding.NodeRespondedToPing(addr, res.Reply.R.ID.Int160())
 	} else {
-		errorsx.Log(errorsx.Wrap(binding.updateNode(addr, &id, false, func(n *node) {
+		errorsx.Log(errorsx.Wrap(binding.updateNode(NodeFromAddr(addr, id), false, func(n *node) {
 			n.failedLastQuestionablePing = true
 		}), "failed to update questionable node"))
 	}
