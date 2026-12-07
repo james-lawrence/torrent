@@ -62,8 +62,6 @@ type ClientConfig struct {
 
 	maximumOutstandingRequests int
 
-	// Rate limit connection dialing
-	dialRateLimiter limiter
 	// Number of dialing routines to run.
 	dialPoolSize uint16
 
@@ -179,12 +177,6 @@ func ClientConfigCompose(options ...ClientConfigOption) ClientConfigOption {
 func ClientConfigDialer(d netx.Dialer) ClientConfigOption {
 	return func(cc *ClientConfig) {
 		cc.dialer = d
-	}
-}
-
-func ClientConfigDialRateLimit(l limiter) ClientConfigOption {
-	return func(cc *ClientConfig) {
-		cc.dialRateLimiter = l
 	}
 }
 
@@ -414,7 +406,6 @@ func NewDefaultClientConfig(mdstore MetadataStore, store storage.ClientImpl, opt
 		keepAliveTimeout:               10 * time.Second,
 		UploadRateLimiter:              rate.NewLimiter(rate.Limit(128*bytesx.MiB), bytesx.MiB),
 		DownloadRateLimiter:            rate.NewLimiter(rate.Limit(256*bytesx.MiB), bytesx.MiB),
-		dialRateLimiter:                rate.NewLimiter(rate.Limit(32), 128),
 		acceptRateLimiter:              rate.NewLimiter(rate.Limit(runtime.NumCPU()), runtime.NumCPU()),
 		dialPoolSize:                   uint16(runtime.NumCPU()),
 		dialer:                         &net.Dialer{Timeout: 15 * time.Second},

@@ -442,10 +442,6 @@ func (cl *Client) establishOutgoingConnEx(ctx context.Context, t *torrent, addr 
 		return nil, errorsx.Errorf("unable to dial due to no servers")
 	}
 
-	if err = cl.config.dialRateLimiter.Wait(ctx); err != nil {
-		return nil, errorsx.Wrap(err, "dial rate limit failed")
-	}
-
 	if nc, err = cl.dialing.Dial(ctx, t.dialTimeout(), addr.String(), conns...); err != nil {
 		return nil, errorsx.Wrap(err, "dialing failed")
 	}
