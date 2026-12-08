@@ -25,6 +25,7 @@ import (
 	"github.com/james-lawrence/torrent/dht/int160"
 	"github.com/james-lawrence/torrent/internal/asyncx"
 	"github.com/james-lawrence/torrent/internal/atomicx"
+	"github.com/james-lawrence/torrent/internal/backoffx"
 	"github.com/james-lawrence/torrent/internal/bitmapx"
 	"github.com/james-lawrence/torrent/internal/bytesx"
 	"github.com/james-lawrence/torrent/internal/errorsx"
@@ -1484,8 +1485,10 @@ func (t *torrent) announceToDht(ctx context.Context, s *dht.Server, impliedPort 
 	defer ps.Close()
 	go t.consumeDhtAnnouncePeers(ctx, ps.Peers)
 
+	// the announce is done once the traversal and announce_peer have completed, the timeout is only the upper bound.
 	select {
 	case <-t.closed:
+	case <-ps.Finished():
 	case <-ctx.Done():
 		return context.Cause(ctx)
 	}
@@ -1504,7 +1507,17 @@ func (t *torrent) dhtAnnouncer(s *dht.Server) {
 	defer loop.End()
 	trace.Logf(ctx, "torrent.infohash", "%s", t.md.ID.String())
 
-	errdelay := time.Duration(0) // for the first run 0 delay to immediately find peers
+	var (
+		errdelay = time.Duration(0) // for the first run 0 delay to immediately find peers
+		// nodes expire announced peers after about 30 minutes (BEP 5), announcing more often only adds traffic.
+		interval = 30 * time.Minute
+		// peers wanted does not restart an announce sooner than this after the last one started.
+		minspacing = 5 * time.Minute
+		failures   = backoffx.New(backoffx.Exponential(time.Minute), backoffx.Maximum(15*time.Minute))
+		attempt    = 0
+		started    time.Time
+	)
+
 	seen := t.wantpeers.Generation()
 	for {
 		t.cln.config.debug().Println("dht ancouncer waiting for peers event", s.DynamicAddrPort(), t.md.ID)
@@ -1515,6 +1528,15 @@ func (t *torrent) dhtAnnouncer(s *dht.Server) {
 		case err == nil:
 			t.cln.config.debug().Println("dht ancouncing peers wanted event", s.DynamicAddrPort(), t.md.ID)
 			trace.Logf(ctx, "dht.announcer", "peers wanted addr=%s infohash=%s", s.DynamicAddrPort(), t.md.ID)
+
+			// wanting peers is common, the swarm of the last traversal is still the best answer for a while.
+			if wait := minspacing - time.Since(started); wait > 0 {
+				trace.Logf(ctx, "dht.announcer", "too soon after the last announce, waiting=%s infohash=%s", wait, t.md.ID)
+				if err := asyncx.BlockUntil(ctx, t.wantpeers, wait); errors.Is(err, asyncx.ErrWakeupClosed) {
+					trace.Logf(ctx, "dht.announcer", "torrent closed addr=%s infohash=%s", s.DynamicAddrPort(), t.md.ID)
+					return
+				}
+			}
 		default:
 			trace.Logf(ctx, "dht.announcer", "delay elapsed addr=%s infohash=%s", s.DynamicAddrPort(), t.md.ID)
 		}
@@ -1530,9 +1552,11 @@ func (t *torrent) dhtAnnouncer(s *dht.Server) {
 		}
 
 		t.stats.DHTAnnounce.Add(1)
+		started = time.Now()
 
 		if err := t.announceToDht(ctx, s, false); err == nil {
-			errdelay = time.Minute // when we succeeded wait unless a wantPeersEvent comes in.
+			attempt = 0
+			errdelay = interval + backoffx.Random(interval/10) // when we succeeded wait unless a wantPeersEvent comes in.
 			trace.Logf(ctx, "dht.announce.result", "outcome=%s next=%s addr=%s infohash=%s", traceDHTOutcome(err), errdelay, s.DynamicAddrPort(), t.md.ID)
 			t.cln.config.debug().Println("dht ancouncing completed", s.DynamicAddrPort(), t.md.ID)
 			t.openNewConns()
@@ -1544,7 +1568,8 @@ func (t *torrent) dhtAnnouncer(s *dht.Server) {
 			continue
 		} else {
 			t.cln.config.errors().Println(t, errorsx.Wrap(err, "error announcing to DHT"))
-			errdelay = time.Second
+			errdelay = failures.Backoff(attempt)
+			attempt++
 			trace.Logf(ctx, "dht.announce.result", "outcome=%s next=%s infohash=%s", traceDHTOutcome(err), errdelay, t.md.ID)
 			continue
 		}

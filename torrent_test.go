@@ -129,4 +129,31 @@ func TestDHTAnnouncer(t *testing.T) {
 		stats := privatet.Stats()
 		require.Zero(t, stats.DHTAnnounce.Int64())
 	})
+
+	t.Run("a finished announce is not repeated right away", func(t *testing.T) {
+		dir := t.TempDir()
+
+		cl, err := autobind.NewLoopback(autobind.EnableDHT(torrenttestx.QuickDHT(t))).Bind(
+			torrent.NewClient(torrent.TestingConfig(t, dir)),
+		)
+		require.NoError(t, err)
+		defer cl.Close()
+
+		md, err := torrent.NewFromMetaInfo(testutil.GreetingMetaInfo(), torrent.OptionStorage(storage.NewFile(dir)))
+		require.NoError(t, err)
+
+		tor, _, err := cl.Start(md)
+		require.NoError(t, err)
+
+		require.Eventually(t, func() bool {
+			stats := tor.Stats()
+			return stats.DHTAnnounce.Int64() == 1
+		}, 10*time.Second, 10*time.Millisecond)
+
+		// an announce that completed waits for its interval, it used to be retried a second later.
+		require.Never(t, func() bool {
+			stats := tor.Stats()
+			return stats.DHTAnnounce.Int64() > 1
+		}, 3*time.Second, 50*time.Millisecond)
+	})
 }
