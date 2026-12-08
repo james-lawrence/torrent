@@ -22,6 +22,15 @@ Install the library package with `go get -u github.com/james-lawrence/torrent`, 
 
 There are some small [examples](https://godoc.org/github.com/james-lawrence/torrent#pkg-examples) in the package documentation.
 
+## Interop harness
+
+Records how the library and qBittorrent behave on the same custom torrents (qBittorrent seeds and the library downloads, then the reverse) and prints the differences. Requires `qbittorrent-nox` on the PATH.
+
+    $ go test -tags interop -run TestQBittorrent -v ./internal/interop
+
+- `INTEROP_QBITTORRENT_BIN` path to `qbittorrent-nox` when it is not on the PATH.
+- `INTEROP_REPORT` write the full markdown report to this path.
+
 ## Help
 
 Communication about the project is through the [issue tracker](https://github.com/james-lawrence/torrent/issues).
