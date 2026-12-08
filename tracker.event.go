@@ -1,6 +1,7 @@
 package torrent
 
 import (
+	"container/heap"
 	"context"
 	"errors"
 	"iter"
@@ -11,9 +12,11 @@ import (
 	"time"
 
 	"github.com/james-lawrence/torrent/dht/int160"
+	"github.com/james-lawrence/torrent/internal/asyncx"
 	"github.com/james-lawrence/torrent/internal/backoffx"
 	"github.com/james-lawrence/torrent/internal/errorsx"
 	"github.com/james-lawrence/torrent/internal/langx"
+	"github.com/james-lawrence/torrent/internal/timex"
 
 	"github.com/james-lawrence/torrent/tracker"
 )
@@ -25,20 +28,114 @@ type trackerresponse struct {
 	Err  error
 	Next time.Duration
 }
-type trackerseq []string
 
-func (ts trackerseq) Peers(ctx context.Context, t *torrent, options ...tracker.AnnounceOption) iter.Seq[trackerresponse] {
+type trackerentry struct {
+	uri  string
+	next time.Time // earliest time the tracker may be announced to again.
+}
+
+// trackerheap is a min-heap on next, the root is the tracker that is available soonest.
+type trackerheap []trackerentry
+
+func (t trackerheap) Len() int           { return len(t) }
+func (t trackerheap) Less(i, j int) bool { return t[i].next.Before(t[j].next) }
+func (t trackerheap) Swap(i, j int)      { t[i], t[j] = t[j], t[i] }
+func (t *trackerheap) Push(x any)        { *t = append(*t, x.(trackerentry)) }
+func (t *trackerheap) Pop() any {
+	old := *t
+	n := len(old)
+	x := old[n-1]
+	*t = old[:n-1]
+	return x
+}
+
+// trackerseq the trackers of a torrent and when each may next be announced to.
+type trackerseq struct {
+	h trackerheap
+	// how long a tracker is left alone when it does not say, a tracker's own interval always wins.
+	maxdelay time.Duration
+}
+
+func newTrackerseq(maxdelay time.Duration, uris ...string) *trackerseq {
+	return (&trackerseq{maxdelay: maxdelay}).Sync(uris)
+}
+
+// Sync reconciles with the current trackers of the torrent, trackers still present keep their schedule,
+// new trackers are available immediately and removed trackers are dropped.
+func (ts *trackerseq) Sync(uris []string) *trackerseq {
+	wanted := make(map[string]struct{}, len(uris))
+	for _, uri := range uris {
+		wanted[uri] = struct{}{}
+	}
+
+	have := make(map[string]struct{}, len(uris))
+	kept := ts.h[:0]
+	for _, e := range ts.h {
+		if _, ok := wanted[e.uri]; ok {
+			kept = append(kept, e)
+			have[e.uri] = struct{}{}
+		}
+	}
+
+	for _, uri := range uris {
+		if _, ok := have[uri]; !ok {
+			kept = append(kept, trackerentry{uri: uri, next: timex.NegInf()})
+			have[uri] = struct{}{}
+		}
+	}
+
+	ts.h = kept
+	heap.Init(&ts.h)
+
+	return ts
+}
+
+// Wait how long until a tracker is available, zero when one already is.
+func (ts *trackerseq) Wait(now time.Time) time.Duration {
+	if len(ts.h) == 0 {
+		return ts.maxdelay
+	}
+
+	return max(0, ts.h[0].next.Sub(now))
+}
+
+// ready pops the next tracker whose time has passed, yields it and pushes it back once the loop body returns
+// (also when the loop is left early). the body sets next from the announce result, it defaults to the minimum
+// delay so a tracker is announced to at most once per round.
+func (ts *trackerseq) ready(now time.Time) iter.Seq[*trackerentry] {
+	return func(yield func(*trackerentry) bool) {
+		for len(ts.h) > 0 && !ts.h[0].next.After(now) {
+			e := heap.Pop(&ts.h).(trackerentry)
+			e.next = now.Add(ts.maxdelay)
+			ok := yield(&e)
+			heap.Push(&ts.h, e)
+			if !ok {
+				return
+			}
+		}
+	}
+}
+
+// Peers announces to the trackers that are available, a tracker is not announced to again until the
+// interval it asked for has passed.
+func (ts *trackerseq) Peers(ctx context.Context, t *torrent, options ...tracker.AnnounceOption) iter.Seq[trackerresponse] {
 	return func(yield func(trackerresponse) bool) {
-		for _, uri := range ts {
+		for e := range ts.ready(time.Now()) {
+			uri := e.uri
+
 			// a task per tracker, it ends before the result is yielded so it only measures the announce.
 			tctx, task := trace.NewTask(ctx, "torrent.announce.tracker")
 			trace.Log(tctx, "tracker.uri", traceTrackerURI(uri))
-			trace.Logf(tctx, "tracker.initiated", "infohash=%s trackers=%d metadata=%t", t.md.ID, len(ts), t.info != nil)
+			trace.Logf(tctx, "tracker.initiated", "infohash=%s trackers=%d metadata=%t", t.md.ID, len(ts.h), t.info != nil)
 			actx, done := context.WithTimeout(tctx, time.Minute)
 			d, peers, err := TrackerAnnounceOnce(actx, t, uri, options...)
 			done()
 			trace.Logf(tctx, "tracker.result", "outcome=%s peers=%d interval=%s", traceTrackerOutcome(err), len(peers), d)
 			task.End()
+
+			// the tracker's own interval is enforced as given, the max delay is only the fallback for trackers
+			// that do not give one (errors, timeouts).
+			e.next = time.Now().Add(langx.FirstNonZero(max(d, 0), ts.maxdelay))
 
 			failed := errorsx.Ignore(err, ErrNoPeers, context.DeadlineExceeded)
 
@@ -52,7 +149,7 @@ func (ts trackerseq) Peers(ctx context.Context, t *torrent, options ...tracker.A
 				continue
 			}
 
-			trace.Logf(ctx, "tracker.completed", "infohash=%s tracker=%s trackers=%d", t.md.ID, traceTrackerURI(uri), len(ts))
+			trace.Logf(ctx, "tracker.completed", "infohash=%s tracker=%s trackers=%d", t.md.ID, traceTrackerURI(uri), len(ts.h))
 		}
 	}
 }
@@ -106,11 +203,9 @@ func TrackerAnnounceOnce(ctx context.Context, l Torrent, uri string, options ...
 	defer done()
 
 	announced, err := TrackerEvent(ctx, l, uri, options...)
-	if err != nil {
-		var rejected tracker.FailureError
-		if errors.As(err, &rejected) {
-			delay = time.Duration(rejected.Interval) * time.Second
-		}
+	if rejected, ok := errors.AsType[tracker.FailureError](err); ok {
+		return time.Duration(rejected.Interval) * time.Second, nil, err
+	} else if err != nil {
 		return delay, nil, err
 	}
 
@@ -124,14 +219,10 @@ func TrackerAnnounceOnce(ctx context.Context, l Torrent, uri string, options ...
 }
 
 func TrackerAnnounceUntil(ctx context.Context, t *torrent, donefn func() bool, options ...tracker.AnnounceOption) {
-	const (
-		maxdelay = 1 * time.Hour
-		mindelay = 1 * time.Minute
-	)
-
 	var (
-		delay      = mindelay
+		maxdelay   = 1 * time.Hour
 		forcecheck = time.Now().Add(maxdelay)
+		trackers   = newTrackerseq(maxdelay, t.md.Trackers...)
 	)
 
 	if len(t.md.Trackers) == 0 {
@@ -155,19 +246,27 @@ func TrackerAnnounceUntil(ctx context.Context, t *torrent, donefn func() bool, o
 		)
 
 		if ts := time.Now(); !t.wantPeers() && ts.Before(forcecheck) {
-			trace.Logf(ctx, "announce.skipped", "infohash=%s peers not wanted, sleep=%s next force=%s", t.md.ID.String(), mindelay, forcecheck.Format(time.RFC3339))
-			time.Sleep(mindelay)
+			sleep := forcecheck.Sub(ts)
+			trace.Logf(ctx, "announce.skipped", "infohash=%s peers not wanted, sleep=%s next force=%s", t.md.ID.String(), sleep, forcecheck.Format(time.RFC3339))
+
+			if err := asyncx.BlockUntil(ctx, t.wantpeers, sleep); err != nil {
+				trace.Logf(ctx, "announce.stop", "torrent closed: %v", err)
+				return
+			}
+
 			continue
 		} else {
-			forcecheck = ts.Add(maxdelay + backoffx.Random(mindelay))
+			// the jitter keeps the forced checks of many torrents from lining up.
+			forcecheck = ts.Add(maxdelay + backoffx.Random(max(maxdelay/10, 1)))
 		}
 
-		trackers := trackerseq(t.md.Trackers)
+		// trackers can be added to the torrent while announcing.
+		trackers.Sync(t.md.Trackers)
 
 		// a task per round nested under the loop, it measures the announces of a single round.
 		rctx, task := trace.NewTask(ctx, "torrent.announce.round")
 		trace.Logf(rctx, "torrent.infohash", "%s", t.md.ID.String())
-		trace.Logf(rctx, "torrent.trackers", "%d", len(trackers))
+		trace.Logf(rctx, "torrent.trackers", "%d", len(trackers.h))
 
 		for res := range trackers.Peers(rctx, t, options...) {
 			totalpeers += len(res.Peers)
@@ -179,12 +278,11 @@ func TrackerAnnounceUntil(ctx context.Context, t *torrent, donefn func() bool, o
 			}
 
 			failed = langx.FirstNonNil(failed, res.Err)
-			delay = max(delay, res.Next)
 		}
 
 		task.End()
 
-		if errorsx.Is(failed, tracker.ErrMissingInfoHash) && len(trackers) == 1 {
+		if errorsx.Is(failed, tracker.ErrMissingInfoHash) && len(trackers.h) == 1 {
 			trace.Log(ctx, "announce.stop", "missing infohash with a single tracker")
 			t.cln.config.errors().Println(errorsx.Wrap(failed, "hard stop due to no infohash and a single tacker"))
 			t.cln.Stop(t.Metadata())
@@ -192,15 +290,20 @@ func TrackerAnnounceUntil(ctx context.Context, t *torrent, donefn func() bool, o
 		}
 
 		if totalpeers == 0 && failed == nil {
-			trace.Log(ctx, "announce.nopeers", "succeeded without peers, retrying without delay")
-			continue
+			trace.Log(ctx, "announce.nopeers", "succeeded without peers")
 		}
 
+		// sleep until the first tracker is available again.
+		delay := trackers.Wait(time.Now())
 		trace.Logf(ctx, "announce.delay", "sleep=%s peers=%d outcome=%s", delay, totalpeers, traceTrackerOutcome(failed))
 		region := trace.StartRegion(ctx, "announce.sleep")
-		time.Sleep(delay)
+		err := asyncx.BlockUntil(ctx, t.wantpeers, delay)
 		region.End()
-		delay = mindelay
+
+		if err != nil {
+			trace.Logf(ctx, "announce.stop", "torrent closed: %v", err)
+			return
+		}
 
 		if donefn() {
 			trace.Log(ctx, "announce.done", "completion condition satisfied")
