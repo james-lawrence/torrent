@@ -83,6 +83,9 @@ func (s *Server) AnnounceTraversal(ctx context.Context, id int160.T, implied boo
 			traversal2.QuerierFunc(func(ctx context.Context, addr krpc.NodeAddr, target int160.T, scrape bool) (traversal2.QueryResult, error) {
 				return s.GetPeers(ctx, NewAddr(addr.AddrPort), target, scrape).TraversalQueryResult(addr)
 			}),
+			// the traversal walks one node at a time, so a dead node stalls the whole walk for this long. it covers
+			// the three sends of a query, 2s apart (defaultQueryResendDelay), plus the reply to the last one.
+			traversal2.WithQueryTimeout(8*time.Second),
 			traversal2.WithNodeFilter(s.TraversalNodeFilter),
 			traversal2.WithClosestFilter(func(p traversal2.Peer) bool { return p.Token != "" }), // announce_peer requires the node's token.
 			traversal2.WithMaybeIdSeeds(nodes...),
