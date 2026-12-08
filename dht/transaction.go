@@ -40,17 +40,24 @@ func repeatsend(
 	b []byte,
 	delay time.Duration,
 	maximum int,
+	retry func(error) bool,
 ) (n int, last error) {
 	if maximum == 0 {
 		log.Println("warning: repeat send called with a maximum of 0 attemtps, this is a bug by client code, but adjusting to default attempts.")
 		maximum = defaultAttempts
 	}
 	var d time.Duration
-	for attempts := 0; attempts < maximum; attempts++ {
+	for attempts := 0; attempts < maximum; {
 		select {
 		case <-time.After(d):
 			n, last = s.WriteTo(b, to)
 			d = delay
+
+			// a failure that retry accepts is tried again every delay until the context ends, it does not use up
+			// one of the attempts.
+			if retry == nil || last == nil || !retry(last) {
+				attempts++
+			}
 		case <-ctx.Done():
 			return n, last
 		}

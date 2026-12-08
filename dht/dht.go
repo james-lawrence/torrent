@@ -197,6 +197,16 @@ func OptionQueryResendDelay(d time.Duration) Option {
 	}
 }
 
+// OptionRetryOn sets which failed writes do not use up one of the attempts of a send (see QueryInput.NumTries).
+// a write that fails with an error accepted by retry is tried again every resend delay until the context of the
+// send ends, ie. errors.Is(err, syscall.EAGAIN) for the limiter of first contacts of a paced socket.
+// by default every failed write is an attempt.
+func OptionRetryOn(retry func(error) bool) Option {
+	return func(s *Server) {
+		s.retryon = retry
+	}
+}
+
 func OptionNoop(sc *Server) {}
 
 // OptionPassive when true the server never serves a socket, it takes no part in the dht (no queries sent,

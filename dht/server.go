@@ -79,6 +79,7 @@ type Server struct {
 	// How long to wait before resending queries that haven't received a response. Defaults to 2s.
 	// After the last send, a query is aborted after this time.
 	queryResendDelay func() time.Duration
+	retryon          func(error) bool // see OptionRetryOn.
 	defaultWant      []krpc.Want
 	// How many of the closest nodes to our own id the self walk of each table maintenance pass keeps.
 	selfWalkK int
@@ -291,6 +292,7 @@ func (s *Server) serveBinding(ctx context.Context, pc net.PacketConn, bestaddr n
 		dynamicaddr: atomicx.Pointer(bestaddr),
 		table:       newTable(s.k),
 		log:         s.log,
+		retryon:     s.retryon,
 	}
 
 	if dedup {
@@ -765,7 +767,7 @@ func (s *Server) SendToNode(ctx context.Context, b []byte, node Addr, maximum in
 	if binding == nil {
 		return false, fmt.Errorf("no socket available: %s", node.AddrPort())
 	}
-	n, err := repeatsend(ctx, binding.pc, node.Raw(), b, s.queryResendDelay(), maximum)
+	n, err := repeatsend(ctx, binding.pc, node.Raw(), b, s.queryResendDelay(), maximum, s.retryon)
 	if err != nil {
 		return false, err
 	}
