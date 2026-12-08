@@ -119,7 +119,7 @@ func TuneResetTrackingStats(s *Stats) Tuner {
 		t.rLock()
 		defer t.rUnlock()
 		*s = t.Stats()
-		t.stats = t.stats.ResetTransferMetrics()
+		t.stats.ResetTransferMetrics()
 		return nil
 	}
 }

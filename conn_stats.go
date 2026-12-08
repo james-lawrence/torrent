@@ -58,12 +58,13 @@ func (t *ConnStats) Copy() (ret ConnStats) {
 	return
 }
 
-func (t ConnStats) ResetTransferMetrics() ConnStats {
-	t.BytesRead.n = 0
-	t.BytesReadData.n = 0
-	t.BytesWrittenData.n = 0
-	t.BytesWritten.n = 0
-	return t
+// ResetTransferMetrics zeroes the transfer counters in place. the counters are added to atomically
+// by the connections and announcers without holding a lock, so they can't be copied over.
+func (t *ConnStats) ResetTransferMetrics() {
+	t.BytesRead.reset()
+	t.BytesReadData.reset()
+	t.BytesWrittenData.reset()
+	t.BytesWritten.reset()
 }
 
 type count struct {
@@ -74,6 +75,10 @@ var _ fmt.Stringer = (*count)(nil)
 
 func (t *count) Add(n int64) {
 	atomic.AddInt64(&t.n, n)
+}
+
+func (t *count) reset() {
+	atomic.StoreInt64(&t.n, 0)
 }
 
 func (t *count) Int64() int64 {
