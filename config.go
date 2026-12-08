@@ -124,11 +124,11 @@ type ClientConfig struct {
 	Handshaker connections.Handshaker
 
 	ConnectionClosed func(ih int160.T, stats ConnStats, remaining int)
-	extensions       map[pp.ExtensionName]pp.ExtensionNumber
+	extensions       map[pp.ExtensionName]pp.Extension
 }
 
 func (cfg *ClientConfig) extension(id pp.ExtensionName) pp.ExtensionNumber {
-	return cfg.extensions[id]
+	return cfg.extensions[id].ID
 }
 
 func (cfg *ClientConfig) Storage() storage.ClientImpl {
@@ -259,7 +259,7 @@ func ClientConfigFirewall(fw connections.FirewallStateful) ClientConfigOption {
 func ClientConfigPEX(b bool) ClientConfigOption {
 	return func(cc *ClientConfig) {
 		if b {
-			cc.extensions[pp.ExtensionNamePex] = pp.PEXExtendedID
+			cc.extensions[pp.ExtensionNamePex] = pp.Extension{ID: pp.PEXExtendedID}
 		} else {
 			delete(cc.extensions, pp.ExtensionNamePex)
 		}
@@ -269,7 +269,7 @@ func ClientConfigPEX(b bool) ClientConfigOption {
 func ClientConfigMetadata(b bool) ClientConfigOption {
 	return func(cc *ClientConfig) {
 		if b {
-			cc.extensions[pp.ExtensionNameMetadata] = pp.MetadataExtendedID
+			cc.extensions[pp.ExtensionNameMetadata] = pp.Extension{ID: pp.MetadataExtendedID, Private: true}
 		} else {
 			delete(cc.extensions, pp.ExtensionNameMetadata)
 		}
@@ -282,11 +282,11 @@ func ClientConfigExtension(name pp.ExtensionName) ClientConfigOption {
 			maxid pp.ExtensionNumber = pp.ExtendedIdMax - 1
 		)
 
-		for _, id := range cc.extensions {
-			maxid = max(maxid, id)
+		for _, ext := range cc.extensions {
+			maxid = max(maxid, ext.ID)
 		}
 
-		cc.extensions[name] = maxid + 1
+		cc.extensions[name] = pp.Extension{ID: maxid + 1}
 	}
 }
 
@@ -423,9 +423,9 @@ func NewDefaultClientConfig(mdstore MetadataStore, store storage.ClientImpl, opt
 		Handshaker: connections.NewHandshaker(
 			connections.AutoFirewall(),
 		),
-		extensions: map[pp.ExtensionName]pp.ExtensionNumber{
-			pp.ExtensionNameMetadata: pp.MetadataExtendedID,
-			pp.ExtensionNamePex:      pp.PEXExtendedID,
+		extensions: map[pp.ExtensionName]pp.Extension{
+			pp.ExtensionNameMetadata: {ID: pp.MetadataExtendedID, Private: true},
+			pp.ExtensionNamePex:      {ID: pp.PEXExtendedID},
 		},
 	}
 

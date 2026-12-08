@@ -21,6 +21,12 @@ type (
 
 	ExtensionName   string
 	ExtensionNumber int
+
+	// Extension a locally supported protocol extension.
+	Extension struct {
+		ID      ExtensionNumber
+		Private bool // allowed to be sent on private torrents.
+	}
 )
 
 const (

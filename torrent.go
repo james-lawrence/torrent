@@ -1780,6 +1780,12 @@ func (t *torrent) Info() *metainfo.Info {
 	return t.info
 }
 
+// private reports whether the torrent is marked private (BEP 27). false until the info is available.
+func (t *torrent) private() bool {
+	info := t.Info()
+	return info != nil && langx.Zero(info.Private)
+}
+
 // The completed length of all the torrent data, in all its files. This is
 // derived from the torrent info, when it is available.
 func (t *torrent) Length() int64 {

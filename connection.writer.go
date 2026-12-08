@@ -124,7 +124,7 @@ func connexinit(ws *writerstate, n cstate.T) cstate.T {
 		// TODO: We can figure the port and address out specific to the socket
 		// used.
 		msg := btprotocol.ExtendedHandshakeMessage{
-			M:            cn.cfg.extensions,
+			M:            cn.localExtensions(),
 			V:            cn.cfg.extendedHandshakeClientVersion,
 			Reqq:         cn.cfg.maximumOutstandingRequests,
 			YourIp:       btprotocol.CompactIp(cn.remoteAddr.Addr().AsSlice()),
