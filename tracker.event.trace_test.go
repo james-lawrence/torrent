@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -40,6 +41,19 @@ func TestTraceTrackerURI(t *testing.T) {
 	t.Run("does not echo an unparseable url", func(t *testing.T) {
 		// the control character makes url.Parse fail, and its error embeds the input.
 		require.Equal(t, "invalid", traceTrackerURI("http://tracker.example.com/PASSKEY123\x7f/announce"))
+	})
+}
+
+func TestTraceTrackerReason(t *testing.T) {
+	t.Run("is the reason the tracker gave without the announce url", func(t *testing.T) {
+		err := errorsx.Wrapf(tracker.FailureError{Reason: "unregistered torrent"}, "announce: %s", "http://tracker.example.com/PASSKEY123/announce")
+		require.Equal(t, "unregistered torrent", traceTrackerReason(err))
+	})
+
+	t.Run("is empty for every other failure", func(t *testing.T) {
+		require.Empty(t, traceTrackerReason(nil))
+		require.Empty(t, traceTrackerReason(context.DeadlineExceeded))
+		require.Empty(t, traceTrackerReason(errorsx.Wrapf(errors.New("refused"), "announce: %s", "http://tracker.example.com/PASSKEY123/announce")))
 	})
 }
 
@@ -342,6 +356,45 @@ func TestTrackerseqPeers(t *testing.T) {
 		require.Len(t, results[0].Peers, 1)
 		// sanity check, the returned error is the leak vector the trace must not copy.
 		require.ErrorContains(t, results[1].Err, "PASSKEY123")
+	})
+
+	t.Run("a failed announce is logged once without the passkey", func(t *testing.T) {
+		refusing := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Write([]byte("d14:failure reason20:unregistered torrent12:min intervali600ee"))
+		}))
+		defer refusing.Close()
+
+		dir := t.TempDir()
+		mi := testutil.GreetingTestTorrent(dir)
+
+		cl, err := NewClient(TestingConfig(t, dir))
+		require.NoError(t, err)
+		defer cl.Close()
+
+		var logged bytes.Buffer
+		cl.config.Error = log.New(&logged, "", 0)
+
+		md, err := New(
+			mi.HashInfoBytes(),
+			OptionStorage(storage.NewFile(t.TempDir())),
+			OptionChunk(2),
+			OptionInfo(mi.InfoBytes),
+		)
+		require.NoError(t, err)
+		tor := newTorrent(cl, md)
+
+		ts := newTrackerseq(time.Hour, refusing.URL+"/PASSKEY123/announce")
+		for range ts.Peers(ctx, tor) {
+		}
+		// the tracker is left alone for the 10 minutes it asked for, a second round must not log again.
+		for range ts.Peers(ctx, tor) {
+		}
+
+		require.Equal(t, 1, bytes.Count(logged.Bytes(), []byte("announce failed")), logged.String())
+		require.Contains(t, logged.String(), "tracker="+refusing.URL)
+		require.Contains(t, logged.String(), `reason="unregistered torrent"`)
+		require.Contains(t, logged.String(), "next=10m")
+		require.NotContains(t, logged.String(), "PASSKEY123")
 	})
 
 	t.Run("only announces to trackers that are available", func(t *testing.T) {

@@ -146,6 +146,9 @@ func (ts *trackerseq) Peers(ctx context.Context, t *torrent, options ...tracker.
 			// the task has ended, these attach to the caller's task.
 			if failed != nil {
 				trace.Logf(ctx, "tracker.failed", "infohash=%s tracker=%s outcome=%s metadata=%t", t.md.ID, traceTrackerURI(uri), traceTrackerOutcome(failed), t.info != nil)
+
+				// the tracker is left alone until its next announce, so this is at most one line per tracker per interval.
+				t.cln.config.errors().Printf("announce failed infohash=%s tracker=%s outcome=%s next=%s reason=%q\n", t.md.ID, traceTrackerURI(uri), traceTrackerOutcome(failed), time.Until(e.next).Round(time.Second), traceTrackerReason(failed))
 				continue
 			}
 
@@ -323,6 +326,16 @@ func traceTrackerURI(uri string) string {
 	}
 
 	return (&url.URL{Scheme: u.Scheme, Host: u.Host}).String()
+}
+
+// traceTrackerReason is the reason a tracker gave for refusing an announce, empty for every other failure.
+// it is the tracker's own message, the rest of the errors embed the announce url and its passkey.
+func traceTrackerReason(err error) string {
+	if rejected, ok := errors.AsType[tracker.FailureError](err); ok {
+		return rejected.Reason
+	}
+
+	return ""
 }
 
 // traceTrackerOutcome classifies the result of an announce without emitting the error text.
