@@ -20,10 +20,22 @@ const (
 	ErrMissingInfoHash = errorsx.String("missing info hash")
 )
 
+// FailureError is a tracker rejecting an announce with a "failure reason".
+// Interval is the seconds the tracker asked us to wait before retrying, zero when unspecified.
+type FailureError struct {
+	Reason   string
+	Interval int32
+}
+
+func (t FailureError) Error() string {
+	return fmt.Sprintf("tracker gave failure reason: %q", t.Reason)
+}
+
 type HttpResponse struct {
 	FailureReason string `bencode:"failure reason"`
 	Warning       string `bencode:"warning message"`
 	Interval      int32  `bencode:"interval"`
+	MinInterval   int32  `bencode:"min interval"`
 	TrackerId     string `bencode:"tracker id"`
 	Complete      int32  `bencode:"complete"`
 	Incomplete    int32  `bencode:"incomplete"`
@@ -146,7 +158,12 @@ func announceHTTP(ctx context.Context, _url *url.URL, ar AnnounceRequest, opt An
 		case "InfoHash not found.", "Torrent has been deleted.":
 			return ret, ErrMissingInfoHash
 		default:
-			return ret, fmt.Errorf("tracker gave failure reason: %q", trackerResponse.FailureReason)
+			// trackers may include a retry interval alongside the failure, honor it
+			// so we don't hammer a tracker that has rejected us.
+			return ret, FailureError{
+				Reason:   trackerResponse.FailureReason,
+				Interval: max(trackerResponse.Interval, trackerResponse.MinInterval),
+			}
 		}
 	}
 

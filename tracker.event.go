@@ -107,6 +107,10 @@ func TrackerAnnounceOnce(ctx context.Context, l Torrent, uri string, options ...
 
 	announced, err := TrackerEvent(ctx, l, uri, options...)
 	if err != nil {
+		var rejected tracker.FailureError
+		if errors.As(err, &rejected) {
+			delay = time.Duration(rejected.Interval) * time.Second
+		}
 		return delay, nil, err
 	}
 
