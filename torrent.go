@@ -1516,6 +1516,13 @@ func (t *torrent) dhtAnnouncer(s *dht.Server) {
 			trace.Logf(ctx, "dht.announcer", "peers wanted addr=%s infohash=%s", s.DynamicAddrPort(), t.md.ID)
 		}
 
+		// private torrents only find peers through their trackers, announcing the infohash to the public dht leaks it.
+		// the info may not be available when the announcer starts (magnets), so check on every pass.
+		if info := t.Info(); info != nil && langx.Zero(info.Private) {
+			trace.Logf(ctx, "dht.announcer", "private torrent, not announcing infohash=%s", t.md.ID)
+			return
+		}
+
 		t.stats.DHTAnnounce.Add(1)
 
 		if err := t.announceToDht(ctx, s, false); err == nil {
