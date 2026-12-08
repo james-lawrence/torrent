@@ -14,15 +14,63 @@ import (
 )
 
 func TestServeBinding(t *testing.T) {
-	t.Run("passive server refuses to serve a binding", func(t *testing.T) {
+	t.Run("passive server registers a binding without serving it", func(t *testing.T) {
 		s := mustNewServer(t, OptionPassive(true))
 		pc, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: 0})
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = pc.Close() })
 
-		_, err = s.ServeBinding(t.Context(), pc, netx.ComputeBestAddr(pc.LocalAddr()))
-		require.Error(t, err)
+		b, err := s.ServeBinding(t.Context(), pc, netx.ComputeBestAddr(pc.LocalAddr()))
+		require.NoError(t, err)
 		require.False(t, s.Available())
+		require.True(t, b.AddrPort().IsValid())
+	})
+
+	t.Run("passive server resolves its public address and keeps its node id", func(t *testing.T) {
+		public := netip.MustParseAddrPort("203.0.113.7:6881")
+		id := int160.Random()
+		s := mustNewServer(t,
+			OptionNodeID(id),
+			OptionPassive(true),
+			OptionDynamicPort(func(ctx context.Context, sc *Server, q Binding, _ int160.T, bestaddr netip.AddrPort, local net.PacketConn) (iter.Seq[netip.AddrPort], error) {
+				return func(yield func(netip.AddrPort) bool) {
+					if !yield(public) {
+						return
+					}
+					<-ctx.Done()
+				}, nil
+			}),
+		)
+		pc, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: 0})
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = pc.Close() })
+
+		_, err = s.ServeBinding(t.Context(), pc, netx.ComputeBestAddr(pc.LocalAddr()))
+		require.NoError(t, err)
+		require.Equal(t, public, s.DynamicAddrPort())
+		require.False(t, s.Available())
+		require.Equal(t, id, s.ID(public))
+	})
+
+	t.Run("passive server never answers queries on the socket", func(t *testing.T) {
+		s := mustNewServer(t, OptionPassive(true))
+		pc, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: 0})
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = pc.Close() })
+
+		peer, err := net.ListenUDP("udp4", &net.UDPAddr{IP: net.ParseIP("127.0.0.1"), Port: 0})
+		require.NoError(t, err)
+		t.Cleanup(func() { _ = peer.Close() })
+
+		_, err = s.ServeBinding(t.Context(), pc, netx.ComputeBestAddr(pc.LocalAddr()))
+		require.NoError(t, err)
+
+		_, err = peer.WriteTo([]byte("d1:t2:aa1:y1:q1:q4:ping1:ad2:id20:abcdefghij0123456789ee"), pc.LocalAddr())
+		require.NoError(t, err)
+
+		require.NoError(t, peer.SetReadDeadline(time.Now().Add(300*time.Millisecond)))
+		_, _, err = peer.ReadFrom(make([]byte, 1024))
+		require.Error(t, err, "a passive server must not respond")
 	})
 
 	t.Run("does not bind same listener twice", func(t *testing.T) {
@@ -96,7 +144,7 @@ func TestServe(t *testing.T) {
 
 		require.NoError(t, s.Serve(t.Context(), pc))
 		require.False(t, s.Available())
-		require.Zero(t, s.numBindings())
+		require.Equal(t, 1, s.numBindings())
 		require.Equal(t, id, s.ID(netip.MustParseAddrPort("127.0.0.1:12345")))
 	})
 

@@ -211,7 +211,8 @@ func OptionNoop(sc *Server) {}
 
 // OptionPassive when true the server never serves a socket, it takes no part in the dht (no queries sent,
 // none answered) but retains its identity (see OptionNodeID), which clients use to tell their own connections
-// from those of their peers.
+// from those of their peers. it still resolves its public address (see resolvePassive) with the resolvers
+// that don't need the dht (upnp, nat-pmp), so clients know how peers see them.
 func OptionPassive(passive bool) Option {
 	return func(sc *Server) {
 		sc.passive = passive

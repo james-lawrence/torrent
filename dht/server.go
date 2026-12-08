@@ -273,10 +273,6 @@ func (s *Server) ServeBinding(ctx context.Context, pc net.PacketConn, bestaddr n
 }
 
 func (s *Server) serveBinding(ctx context.Context, pc net.PacketConn, bestaddr netip.AddrPort, dedup bool) (Binding, error) {
-	if s.passive {
-		return nil, errorsx.New("passive dht server cannot serve sockets")
-	}
-
 	_dedup := func(pc net.PacketConn) (*socketbinding, bool) {
 		incoming := errorsx.Zero(netx.AddrPort(pc.LocalAddr()))
 		return slicesx.Find(func(b *socketbinding) bool {
@@ -293,6 +289,7 @@ func (s *Server) serveBinding(ctx context.Context, pc net.PacketConn, bestaddr n
 		table:       newTable(s.k),
 		log:         s.log,
 		retryon:     s.retryon,
+		passive:     s.passive,
 	}
 
 	if dedup {
@@ -347,6 +344,16 @@ func (s *Server) serveBinding(ctx context.Context, pc net.PacketConn, bestaddr n
 			updateaddr(fixed, detected)
 		}
 	})
+	// a passive server only resolves its public address, it never reads the socket (answering queries)
+	// and never sends queries over it (see socketbinding.SendToNode).
+	if s.passive {
+		s.wg.Go(func() {
+			<-s.closed
+			done(nil)
+		})
+		return b, nil
+	}
+
 	s.wg.Go(func() {
 		done(s.serveUntilClosed(ctx, b))
 	})
@@ -355,11 +362,6 @@ func (s *Server) serveBinding(ctx context.Context, pc net.PacketConn, bestaddr n
 }
 
 func (s *Server) Serve(ctx context.Context, pc net.PacketConn) error {
-	// a passive server ignores sockets, it only provides an identity.
-	if s.passive {
-		return nil
-	}
-
 	bound := pc.LocalAddr()
 
 	ap, err := netx.AddrPort(bound)
@@ -845,7 +847,7 @@ func (s *Server) Available() bool {
 
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return len(s.bindings) > 0
+	return !s.passive && len(s.bindings) > 0
 }
 
 func (s *Server) createToken(addr Addr) string {
@@ -1209,7 +1211,7 @@ func (s *Server) walkFindNode(ctx context.Context, binding *socketbinding, targe
 // having set it up. It is not necessary to explicitly Bootstrap the Server once this routine has
 // started.
 func (s *Server) TableMaintainer(ctx context.Context) {
-	if s.isClosed() {
+	if s.isClosed() || s.passive {
 		return
 	}
 

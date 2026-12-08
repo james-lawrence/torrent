@@ -26,6 +26,7 @@ type socketbinding struct {
 	table       *table
 	log         logging
 	retryon     func(error) bool // see OptionRetryOn.
+	passive     bool             // never sends queries, see OptionPassive.
 }
 
 func (b *socketbinding) logger() logging {
@@ -57,6 +58,10 @@ func (b *socketbinding) Routing() *table {
 }
 
 func (b *socketbinding) SendToNode(ctx context.Context, buf []byte, node Addr, maximum int) (bool, error) {
+	if b.passive {
+		return false, errorsx.New("passive dht server cannot send queries")
+	}
+
 	n, err := repeatsend(ctx, b.pc, node.Raw(), buf, defaultQueryResendDelay(), maximum, b.retryon)
 	if err != nil {
 		return false, err
