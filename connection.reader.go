@@ -146,6 +146,11 @@ func (t *_connreaderUpload) writechunk(r request) (ok bool, err error) {
 func (t _connreaderUpload) upload() (time.Duration, error) {
 	choked := t.Choked.Load()
 	haveAll := t.peerSentHaveAll.Load()
+
+	// clear the flag before reading the pending requests so the next request signals the upload loop.
+	// left set, updateRequests sees it already set and never signals, the loop then only wakes on its
+	// idle timer. a request that lands after the clear signals, one that landed before it is counted below.
+	t.needsupload.Store(false)
 	pending := t.peerRequestsLen()
 
 	if choked && t.chokeduntil.After(time.Now()) {
@@ -323,14 +328,14 @@ func connreaderidle(ws *readerstate) cstate.T {
 		langx.Zero(ws.uploadavailable.Load()),
 	))
 
-	// A pending peer request (needsresponse) must not bypass an
+	// A pending peer request (needsupload) must not bypass an
 	// already-computed, not-yet-elapsed upload rate-limit backoff
 	// (uploadavailable) - otherwise an eager peer that keeps sending
 	// requests can perpetually force us straight back into upload(),
 	// starving our own rate limiter of the uninterrupted time it needs to
 	// actually refill and never let a chunk send succeed.
 	if mind <= 0 {
-		ws.needsresponse.CompareAndSwap(true, false)
+		ws.needsupload.CompareAndSwap(true, false)
 		ws.cfg.debug().Printf("c(%p) seed(%t) skipping idle uploads(%t) pending(%d) - %s\n", ws.connection, ws.t.seeding(), !ws.Choked.Load(), ws.peerRequestsLen(), mind)
 		return connreaderactive(ws)
 	}

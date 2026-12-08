@@ -185,7 +185,8 @@ type connection struct {
 
 	upload        *asyncx.Semaphore // used to wake up the connection.reader
 	request       *asyncx.Semaphore // used to wake up the connection.writer
-	needsresponse atomic.Bool       // used to track when responses need to be sent that might be missed by the respond condition.
+	needsresponse atomic.Bool       // used to track when responses need to be sent that might be missed by the respond condition. resolved by the writer.
+	needsupload   atomic.Bool       // used to track when peer requests arrived that might be missed by the upload condition. resolved by the reader.
 	chunkwakefreq atomic.Uint32
 }
 
@@ -435,7 +436,7 @@ func (t messageWriter) Deprecated() func(pp.Message) bool {
 }
 
 func (cn *connection) updateRequests() {
-	if !cn.needsresponse.Swap(true) {
+	if !cn.needsupload.Swap(true) {
 		cn.upload.Signal()
 	}
 }
