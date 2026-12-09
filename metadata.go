@@ -282,6 +282,7 @@ func (t Metadata) Metainfo() metainfo.MetaInfo {
 		InfoBytes:    t.InfoBytes,
 		CreationDate: time.Now().Unix(),
 		AnnounceList: metainfo.AnnounceList([][]string{t.Trackers}),
+		UrlList:      metainfo.UrlList(t.Webseeds),
 	}
 }
 

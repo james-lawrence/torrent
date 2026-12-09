@@ -88,3 +88,63 @@ func TestWebseedOnlyDownload(t *testing.T) {
 	require.Equal(t, int64(len(content)), wstats[0].BytesFetched)
 	require.Zero(t, wstats[0].Errors)
 }
+
+// a single file torrent whose url-list entry is a directory, the form arch linux and most mirrors
+// publish. the mirror answers the directory itself with an html listing, like a real mirror does.
+func TestWebseedOnlyDownloadDirectory(t *testing.T) {
+	t.Parallel()
+
+	seeddir := t.TempDir()
+	leechdir := t.TempDir()
+
+	info, _, err := torrenttest.Random(seeddir, 1<<20)
+	require.NoError(t, err)
+
+	seedmd, err := NewFromInfo(info)
+	require.NoError(t, err)
+	infohash := seedmd.ID.String()
+
+	content, err := os.ReadFile(filepath.Join(seeddir, infohash))
+	require.NoError(t, err)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/mirror/" {
+			_, _ = w.Write([]byte("<html><body>index of /mirror/</body></html>"))
+			return
+		}
+
+		if r.URL.Path != "/mirror/"+info.Name {
+			http.NotFound(w, r)
+			return
+		}
+
+		http.ServeContent(w, r, info.Name, time.Time{}, &sliceReadSeeker{data: content})
+	}))
+	defer srv.Close()
+
+	cl, err := NewClient(TestingConfig(t, leechdir))
+	require.NoError(t, err)
+	defer cl.Close()
+
+	md, err := NewFromInfo(info, OptionStorage(storage.NewFile(leechdir)), OptionWebseeds([]string{srv.URL + "/mirror/"}))
+	require.NoError(t, err)
+
+	dl, added, err := cl.Start(md)
+	require.NoError(t, err)
+	require.True(t, added)
+
+	npieces := int(info.NumPieces())
+	require.Eventually(t, func() bool {
+		return dl.Stats().Completed == npieces
+	}, 15*time.Second, 20*time.Millisecond)
+
+	got, err := os.ReadFile(filepath.Join(leechdir, infohash))
+	require.NoError(t, err)
+	require.Equal(t, content, got)
+
+	// the torrent status reports what the webseed retrieved.
+	stats := dl.Stats()
+	require.Equal(t, 1, stats.Webseeds)
+	require.Equal(t, int64(len(content)), stats.WebseedBytes)
+	require.Zero(t, stats.WebseedErrors)
+}
