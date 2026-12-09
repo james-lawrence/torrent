@@ -1606,6 +1606,16 @@ func (t *torrent) statsLocked() (ret Stats) {
 	ret.TotalPeers = t.numTotalPeers()
 
 	ret.ConnStats = t.stats.Copy()
+
+	t.webseedMu.RLock()
+	for _, w := range t.webseeds {
+		ret.Webseeds++
+		ret.WebseedBytes += w.bytesFetched.Load()
+		ret.WebseedChunks += w.chunksFetched.Load()
+		ret.WebseedErrors += w.errors.Load()
+	}
+	t.webseedMu.RUnlock()
+
 	return ret
 }
 

@@ -42,6 +42,13 @@ type Stats struct {
 	HalfOpenPeers       int
 	Seeders             int
 
+	// BEP19 webseeds, the number of workers and what they have retrieved so far. webseeds
+	// are used in place of peers, so these are part of how the torrent is downloading.
+	Webseeds      int
+	WebseedBytes  int64
+	WebseedChunks int64
+	WebseedErrors int64
+
 	Seeding        bool
 	LastConnection time.Time
 	// last connection change or validated piece, used for idle unloading.
@@ -50,8 +57,9 @@ type Stats struct {
 
 func (stats Stats) String() string {
 	return fmt.Sprintf(
-		"seeding(%t), peers(s%d:a%d:h%d:p%d:t%d) pieces(m%d:o%d:u%d:c%d - f%d)",
+		"seeding(%t), peers(s%d:a%d:h%d:p%d:t%d) pieces(m%d:o%d:u%d:c%d - f%d) webseeds(w%d:b%d:c%d:e%d)",
 		stats.Seeding, stats.Seeders, stats.ActivePeers, stats.HalfOpenPeers, stats.PendingPeers, stats.TotalPeers,
 		stats.Missing, stats.Outstanding, stats.Unverified, stats.Completed, stats.Failed,
+		stats.Webseeds, stats.WebseedBytes, stats.WebseedChunks, stats.WebseedErrors,
 	)
 }
