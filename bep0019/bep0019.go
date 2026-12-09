@@ -18,11 +18,17 @@ import (
 )
 
 // URL builds the location of a specific file within a webseed as defined by
-// BEP19: for a single-file torrent the seed URL points directly at the file;
-// for a multi-file torrent the seed URL is treated as a directory and the
-// file's path (info.Name + the file's path components) is appended to it.
+// BEP19: for a single-file torrent the seed URL points directly at the file,
+// unless it ends in a slash in which case it is a directory and the torrent's
+// name is appended to it; for a multi-file torrent the seed URL is treated as
+// a directory and the file's path (info.Name + the file's path components) is
+// appended to it.
 func URL(root string, info *metainfo.Info, file metainfo.FileInfo) (string, error) {
 	if !info.IsDir() {
+		if strings.HasSuffix(root, "/") {
+			return root + url.PathEscape(info.Name), nil
+		}
+
 		return root, nil
 	}
 

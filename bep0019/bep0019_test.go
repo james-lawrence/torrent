@@ -22,6 +22,22 @@ func TestURLSingleFile(t *testing.T) {
 	require.Equal(t, "http://example.com/movie.mkv", got)
 }
 
+func TestURLSingleFileDirectory(t *testing.T) {
+	t.Run("appends the name to a url ending in a slash", func(t *testing.T) {
+		info := &metainfo.Info{Name: "archlinux-2026.12.01-x86_64.iso", Length: 1024}
+		got, err := bep0019.URL("https://mirror.example.com/archlinux/iso/2026.12.01/", info, info.UpvertedFiles()[0])
+		require.NoError(t, err)
+		require.Equal(t, "https://mirror.example.com/archlinux/iso/2026.12.01/archlinux-2026.12.01-x86_64.iso", got)
+	})
+
+	t.Run("escapes the name", func(t *testing.T) {
+		info := &metainfo.Info{Name: "my movie.mkv", Length: 1024}
+		got, err := bep0019.URL("http://example.com/mirror/", info, info.UpvertedFiles()[0])
+		require.NoError(t, err)
+		require.Equal(t, "http://example.com/mirror/my%20movie.mkv", got)
+	})
+}
+
 func TestURLMultiFile(t *testing.T) {
 	info := &metainfo.Info{
 		Name: "release",
