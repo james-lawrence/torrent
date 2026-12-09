@@ -65,6 +65,9 @@ type ClientConfig struct {
 	// Number of dialing routines to run.
 	dialPoolSize uint16
 
+	// maximum number of BEP19 webseeds used by a torrent, a torrent can list hundreds of mirrors.
+	webseedLimit uint16
+
 	// rate limit for accepting connections
 	acceptRateLimiter limiter
 
@@ -325,6 +328,13 @@ func ClientConfigDialPoolSize[T constraints.Integer](n T) ClientConfigOption {
 	}
 }
 
+// specify the maximum number of webseeds a torrent uses, chosen at random from its url-list.
+func ClientConfigWebseedLimit[T constraints.Integer](n T) ClientConfigOption {
+	return func(cc *ClientConfig) {
+		cc.webseedLimit = max(uint16(n), 1)
+	}
+}
+
 // specify the low and high watermarks for torrent peering
 func ClientConfigPeerLimits[T constraints.Integer](low, high T) ClientConfigOption {
 	return func(cc *ClientConfig) {
@@ -408,6 +418,7 @@ func NewDefaultClientConfig(mdstore MetadataStore, store storage.ClientImpl, opt
 		DownloadRateLimiter:            rate.NewLimiter(rate.Limit(256*bytesx.MiB), bytesx.MiB),
 		acceptRateLimiter:              rate.NewLimiter(rate.Limit(runtime.NumCPU()), runtime.NumCPU()),
 		dialPoolSize:                   uint16(runtime.NumCPU()),
+		webseedLimit:                   8,
 		dialer:                         &net.Dialer{Timeout: 15 * time.Second},
 		HeaderObfuscationPolicy: HeaderObfuscationPolicy{
 			Preferred: false,

@@ -148,3 +148,48 @@ func TestWebseedOnlyDownloadDirectory(t *testing.T) {
 	require.Equal(t, int64(len(content)), stats.WebseedBytes)
 	require.Zero(t, stats.WebseedErrors)
 }
+
+// a torrent can list hundreds of mirrors, only the configured number may be used.
+func TestWebseedLimit(t *testing.T) {
+	t.Parallel()
+
+	seeddir := t.TempDir()
+	leechdir := t.TempDir()
+
+	info, _, err := torrenttest.Random(seeddir, 1<<20)
+	require.NoError(t, err)
+
+	seedmd, err := NewFromInfo(info)
+	require.NoError(t, err)
+	infohash := seedmd.ID.String()
+
+	content, err := os.ReadFile(filepath.Join(seeddir, infohash))
+	require.NoError(t, err)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.ServeContent(w, r, info.Name, time.Time{}, &sliceReadSeeker{data: content})
+	}))
+	defer srv.Close()
+
+	cfg := TestingConfig(t, leechdir)
+	ClientConfigWebseedLimit(2)(cfg)
+	cl, err := NewClient(cfg)
+	require.NoError(t, err)
+	defer cl.Close()
+
+	mirrors := []string{srv.URL + "/a", srv.URL + "/b", srv.URL + "/c", srv.URL + "/d", srv.URL + "/e"}
+	md, err := NewFromInfo(info, OptionStorage(storage.NewFile(leechdir)), OptionWebseeds(mirrors))
+	require.NoError(t, err)
+
+	dl, added, err := cl.Start(md)
+	require.NoError(t, err)
+	require.True(t, added)
+
+	npieces := int(info.NumPieces())
+	require.Eventually(t, func() bool {
+		return dl.Stats().Completed == npieces
+	}, 15*time.Second, 20*time.Millisecond)
+
+	require.Equal(t, 2, dl.Stats().Webseeds)
+	require.Len(t, dl.(*torrent).WebseedStats(), 2)
+}
