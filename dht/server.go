@@ -102,14 +102,9 @@ type Server struct {
 
 	mux Muxer
 
-	// bounded pool for pings, prevents a burst of questionable nodes from spawning a goroutine each.
-	pings *asynccompute.Pool[pingjob]
-}
-
-// pingjob is a unit of work for the ping pool.
-type pingjob struct {
-	timeout time.Duration // how long the ping may run once a worker picks it up.
-	do      func(ctx context.Context) error
+	// bounded pool for short background work (pings, announce hooks), prevents a burst of questionable nodes or
+	// inbound announces from spawning a goroutine each.
+	tasks *asynccompute.Pool[func(context.Context) error]
 }
 
 func (s *Server) numGoodNodes() (num int) {
@@ -224,13 +219,9 @@ func NewServer(k int, options ...Option) (s *Server, err error) {
 		log:               discard{},
 		debug:             discard{},
 		hookQuery:         func(source netip.AddrPort, query *krpc.Msg) (propagate bool) { return true },
-		pings: asynccompute.New(
-			func(ctx context.Context, j pingjob) error {
-				ctx, done := context.WithTimeout(ctx, j.timeout)
-				defer done()
-				return j.do(ctx)
-			},
-			asynccompute.Backlog[pingjob](128),
+		tasks: asynccompute.New(
+			func(ctx context.Context, w func(context.Context) error) error { return w(ctx) },
+			asynccompute.Backlog[func(context.Context) error](128),
 		),
 	}, options...))
 
@@ -624,14 +615,16 @@ func (s *Server) AddNode(nodes ...*node) error {
 
 	for _, n := range nodes {
 		if n.Id.IsZero() {
-			// the ping pool is closed along with the server.
+			// the task pool is closed along with the server.
 			if s.isClosed() {
 				return nil
 			}
 
-			errorsx.Log(s.pings.Run(context.Background(), pingjob{timeout: 30 * time.Second, do: func(ctx context.Context) error {
+			errorsx.Log(s.tasks.Run(context.Background(), func(ctx context.Context) error {
+				ctx, done := context.WithTimeout(ctx, 30*time.Second)
+				defer done()
 				return s.PingQueryInput(ctx, n.Addr.AddrPort(), QueryInput{}).Err
-			}}))
+			}))
 			continue
 		}
 
@@ -1101,7 +1094,7 @@ func (s *Server) Close() error {
 
 	sctx, done := context.WithTimeout(context.Background(), 15*time.Second)
 	defer done()
-	errorsx.Log(asynccompute.Shutdown(sctx, s.pings))
+	errorsx.Log(asynccompute.Shutdown(sctx, s.tasks))
 
 	return nil
 }

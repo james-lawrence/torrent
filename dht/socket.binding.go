@@ -167,14 +167,16 @@ func (binding *socketbinding) pingQuestionableNodesInBucket(ctx context.Context,
 		}
 
 		wg.Add(1)
-		err := s.pings.Run(ctx, pingjob{timeout: 15 * time.Second, do: func(ctx context.Context) error {
+		err := s.tasks.Run(ctx, func(ctx context.Context) error {
 			defer wg.Done()
+			ctx, done := context.WithTimeout(ctx, 15*time.Second)
+			defer done()
 			err := binding.questionableNodePing(ctx, s, n.Addr, n.Id.AsByteArray()).Err
 			if err != nil {
 				binding.logger().Printf("error pinging questionable node in bucket %v: %v", bucketIndex, err)
 			}
 			return nil
-		}})
+		})
 		if err != nil {
 			wg.Done()
 			return false

@@ -25,7 +25,7 @@ func TestServerPings(t *testing.T) {
 
 		for range total {
 			wg.Add(1)
-			require.NoError(t, s.pings.Run(t.Context(), pingjob{timeout: time.Second, do: func(ctx context.Context) error {
+			require.NoError(t, s.tasks.Run(t.Context(), func(ctx context.Context) error {
 				defer wg.Done()
 				cur := inflight.Add(1)
 				defer inflight.Add(-1)
@@ -37,7 +37,7 @@ func TestServerPings(t *testing.T) {
 				}
 				time.Sleep(10 * time.Millisecond)
 				return nil
-			}}))
+			}))
 		}
 
 		wg.Wait()

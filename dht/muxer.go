@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"net/netip"
+	"time"
 
 	"github.com/james-lawrence/torrent/bencode"
 	"github.com/james-lawrence/torrent/dht/bep44"
@@ -116,7 +117,16 @@ func (t HandlerAnnounce) Handle(ctx context.Context, source Addr, s *Server, b B
 	// the packet came from.
 	peer := netip.AddrPortFrom(source.AddrPort().Addr(), port)
 	for _, h := range s.announceto {
-		go h.Announced(int160.FromByteArray(m.A.InfoHash), peer, portOk)
+		// announces are driven by remote peers, when the backlog is full they are dropped instead of waiting.
+		qctx, done := context.WithTimeout(context.Background(), time.Millisecond)
+		err := s.tasks.MaybeRun(qctx, func(context.Context) error {
+			h.Announced(int160.FromByteArray(m.A.InfoHash), peer, portOk)
+			return nil
+		})
+		done()
+		if err != nil {
+			s.logger().Println("dropped announce notification:", err)
+		}
 	}
 
 	if portOk {
