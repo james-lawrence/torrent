@@ -161,7 +161,7 @@ func (t Autobind) Bind(cl *torrent.Client, err error) (*torrent.Client, error) {
 		return nil, err
 	}
 
-	return gw.Bind(cl, nil)
+	return gw.Bind(cl)
 }
 
 func (t Autobind) Close() error {

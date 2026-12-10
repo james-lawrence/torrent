@@ -61,7 +61,7 @@ func TestingLeechConfig(t *testing.T, dir string) *torrent.ClientConfig {
 }
 
 func TestClientDefault(t *testing.T) {
-	cl, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(torrent.TestingConfig(t, t.TempDir())))
+	cl, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(torrent.TestingConfig(t, t.TempDir())))
 	require.NoError(t, err)
 	cl.Close()
 }
@@ -77,17 +77,17 @@ func TestBoltPieceCompletionClosedWhenClientClosed(t *testing.T) {
 	// ci := storage.NewFile(cfg.DataDir)
 	// defer ci.Close()
 
-	cl, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(cfg))
+	cl, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(cfg))
 	require.NoError(t, err)
 	cl.Close()
 	// And again, https://github.com/anacrolix/torrent/issues/158
-	cl, err = torrenttestx.Autosocket(t).Bind(torrent.NewClient(cfg))
+	cl, err = torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(cfg))
 	require.NoError(t, err)
 	cl.Close()
 }
 
 func TestAddDropTorrent(t *testing.T) {
-	cl, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(torrent.TestingConfig(t, t.TempDir())))
+	cl, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(torrent.TestingConfig(t, t.TempDir())))
 	require.NoError(t, err)
 	defer cl.Close()
 	dir := t.TempDir()
@@ -104,7 +104,7 @@ func TestAddDropTorrent(t *testing.T) {
 }
 
 func TestAddDropManyTorrents(t *testing.T) {
-	cl, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(torrent.TestingConfig(t, t.TempDir())))
+	cl, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(torrent.TestingConfig(t, t.TempDir())))
 	require.NoError(t, err)
 	defer cl.Close()
 	for range 1000 {
@@ -208,7 +208,7 @@ func testClientTransfer(t *testing.T, ps testClientTransferParams) {
 		storageopt = torrent.OptionStorage(store)
 	}
 
-	seeder, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(cfg))
+	seeder, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(cfg))
 	require.NoError(t, err)
 
 	md, err := torrent.NewFromMetaInfo(mi, storageopt)
@@ -246,7 +246,7 @@ func testClientTransfer(t *testing.T, ps testClientTransferParams) {
 		cfg.DownloadRateLimiter = ps.LeecherDownloadRateLimiter
 	}
 
-	leecher, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(cfg))
+	leecher, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(cfg))
 	require.NoError(t, err)
 	defer leecher.Close()
 
@@ -334,7 +334,7 @@ func TestClientSeedWithoutAdding(t *testing.T) {
 			torrent.ClientConfigSeed(true),
 		)
 
-		seeder, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(cfg))
+		seeder, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(cfg))
 		require.NoError(t, err)
 		defer seeder.Close()
 
@@ -346,7 +346,7 @@ func TestClientSeedWithoutAdding(t *testing.T) {
 			torrent.ClientConfigSeed(false),
 		)
 
-		leecher, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(cfg))
+		leecher, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(cfg))
 		require.NoError(t, err)
 		defer leecher.Close()
 
@@ -398,7 +398,7 @@ func TestClientSeedWithoutAdding(t *testing.T) {
 			torrent.ClientConfigEnableEncryption,
 		)
 
-		seeder, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(cfg))
+		seeder, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(cfg))
 		require.NoError(t, err)
 		defer seeder.Close()
 
@@ -410,7 +410,7 @@ func TestClientSeedWithoutAdding(t *testing.T) {
 			torrent.ClientConfigEnableEncryption,
 		)
 
-		leecher, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(cfg))
+		leecher, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(cfg))
 		require.NoError(t, err)
 		defer leecher.Close()
 
@@ -450,7 +450,7 @@ func TestSeedAfterDownloading(t *testing.T) {
 		torrent.ClientConfigSeed(true),
 	)
 
-	seeder, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(cfg))
+	seeder, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(cfg))
 	require.NoError(t, err)
 	defer seeder.Close()
 
@@ -467,7 +467,7 @@ func TestSeedAfterDownloading(t *testing.T) {
 		torrent.ClientConfigSeed(true),
 	)
 
-	leecher, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(lcfg))
+	leecher, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(lcfg))
 	require.NoError(t, err)
 	defer leecher.Close()
 
@@ -478,7 +478,7 @@ func TestSeedAfterDownloading(t *testing.T) {
 		torrent.ClientConfigSeed(false),
 	)
 
-	leecherLeecher, _ := torrenttestx.Autosocket(t).Bind(torrent.NewClient(llcfg))
+	leecherLeecher, _ := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(llcfg))
 	require.NoError(t, err)
 	defer leecherLeecher.Close()
 	leecherGreeting, ok, err := leecher.MaybeStart(torrent.NewFromMetaInfo(mi, torrent.OptionChunk(2)))
@@ -529,7 +529,7 @@ func TestDownload(t *testing.T) {
 	metadata, err := torrent.NewFromMetaInfo(mi, torrent.OptionStorage(storage.NewFile(greetingTempDir)))
 	require.NoError(t, err)
 
-	seeder, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(TestingSeedConfig(t, greetingTempDir)))
+	seeder, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(TestingSeedConfig(t, greetingTempDir)))
 	require.NoError(t, err)
 	defer seeder.Close()
 
@@ -540,7 +540,7 @@ func TestDownload(t *testing.T) {
 	require.NoError(t, err)
 
 	lcfg := TestingLeechConfig(t, t.TempDir())
-	leecher, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(lcfg))
+	leecher, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(lcfg))
 	require.NoError(t, err)
 	defer leecher.Close()
 
@@ -563,7 +563,7 @@ func TestDownloadMetadataTimeout(t *testing.T) {
 	require.NoError(t, err)
 
 	cfg := torrent.TestingConfig(t, t.TempDir())
-	leecher, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(cfg))
+	leecher, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(cfg))
 	require.NoError(t, err)
 	defer leecher.Close()
 	ctx, done := context.WithTimeout(t.Context(), 0)
@@ -577,7 +577,7 @@ func TestDownloadMetadataTimeout(t *testing.T) {
 
 func TestCompletedPieceWrongSize(t *testing.T) {
 	cfg := torrent.TestingConfig(t, t.TempDir())
-	cl, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(cfg))
+	cl, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(cfg))
 	require.NoError(t, err)
 	defer cl.Close()
 	info := metainfo.Info{
@@ -632,7 +632,7 @@ func TestResponsive(t *testing.T) {
 		torrent.ClientConfigSeed(true),
 	)
 
-	seeder, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(cfg))
+	seeder, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(cfg))
 	require.Nil(t, err)
 	defer seeder.Close()
 	tt, err := torrent.NewFromMetaInfo(mi)
@@ -642,7 +642,7 @@ func TestResponsive(t *testing.T) {
 	require.NoError(t, torrent.Verify(ctx, seederTorrent))
 
 	cfg = torrent.TestingConfig(t, t.TempDir())
-	leecher, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(cfg))
+	leecher, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(cfg))
 	require.NoError(t, err)
 	defer leecher.Close()
 	tt, err = torrent.NewFromMetaInfo(mi, torrent.OptionChunk(2))
@@ -681,7 +681,7 @@ func TestTorrentDroppedDuringResponsiveRead(t *testing.T) {
 		torrent.ClientConfigSeed(true),
 	)
 
-	seeder, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(cfg))
+	seeder, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(cfg))
 	require.NoError(t, err)
 	defer seeder.Close()
 	st, err := torrent.NewFromMetaInfo(mi)
@@ -696,7 +696,7 @@ func TestTorrentDroppedDuringResponsiveRead(t *testing.T) {
 		leecherDataDir,
 	)
 
-	leecher, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(cfg))
+	leecher, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(cfg))
 	require.NoError(t, err)
 	defer leecher.Close()
 	lt, err := torrent.NewFromMetaInfo(mi, torrent.OptionChunk(2))
@@ -726,7 +726,7 @@ func TestTorrentDroppedDuringResponsiveRead(t *testing.T) {
 // Check that stuff is merged in subsequent Start for the same
 // infohash.
 func TestAddTorrentMerging(t *testing.T) {
-	cl, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(torrent.TestingConfig(t, t.TempDir())))
+	cl, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(torrent.TestingConfig(t, t.TempDir())))
 	require.NoError(t, err)
 	defer cl.Close()
 
@@ -751,7 +751,7 @@ func TestTorrentDroppedBeforeGotInfo(t *testing.T) {
 	dir := t.TempDir()
 	mi := testutil.GreetingTestTorrent(dir)
 	os.RemoveAll(dir)
-	cl, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(torrent.TestingConfig(t, t.TempDir())))
+	cl, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(torrent.TestingConfig(t, t.TempDir())))
 	require.NoError(t, err)
 	defer cl.Close()
 	ts, err := torrent.New(mi.HashInfoBytes())
@@ -787,7 +787,7 @@ func TestPieceCompletedInStorageButNotClient(t *testing.T) {
 		greetingTempDir,
 	)
 
-	seeder, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(cfg))
+	seeder, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(cfg))
 	require.NoError(t, err)
 	ts, err := torrent.NewFromMetaInfo(greetingMetainfo, torrent.OptionStorage(storage.NewFile(greetingTempDir)))
 	require.NoError(t, err)
@@ -878,7 +878,7 @@ func testSeederLeecherPair(t *testing.T, seeder func(*torrent.ClientConfig), lee
 	)
 
 	seeder(scfg)
-	server, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(scfg))
+	server, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(scfg))
 	require.NoError(t, err)
 	defer server.Close()
 
@@ -900,7 +900,7 @@ func testSeederLeecherPair(t *testing.T, seeder func(*torrent.ClientConfig), lee
 	)
 
 	leecher(lcfg)
-	client, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(lcfg))
+	client, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(lcfg))
 	require.NoError(t, err)
 	defer client.Close()
 
@@ -949,11 +949,11 @@ func TestRandomSizedTorrents(t *testing.T) {
 	dir := t.TempDir()
 	// this should be larger than a single piece length
 	n := rand.Int64N(3 * bytesx.MiB)
-	seeder, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(TestingSeedConfig(t, dir)))
+	seeder, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(TestingSeedConfig(t, dir)))
 	require.NoError(t, err)
 	defer seeder.Close()
 
-	leecher, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(TestingLeechConfig(t, testutil.Autodir(t))))
+	leecher, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(TestingLeechConfig(t, testutil.Autodir(t))))
 	require.NoError(t, err)
 	defer leecher.Close()
 
@@ -962,11 +962,11 @@ func TestRandomSizedTorrents(t *testing.T) {
 
 func Test128KBTorrent(t *testing.T) {
 	dir := t.TempDir()
-	seeder, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(TestingSeedConfig(t, dir)))
+	seeder, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(TestingSeedConfig(t, dir)))
 	require.NoError(t, err)
 	defer seeder.Close()
 
-	leecher, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(TestingLeechConfig(t, testutil.Autodir(t))))
+	leecher, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(TestingLeechConfig(t, testutil.Autodir(t))))
 	require.NoError(t, err)
 	defer leecher.Close()
 
@@ -975,11 +975,11 @@ func Test128KBTorrent(t *testing.T) {
 
 func Test3MBPlus1Torrent(t *testing.T) {
 	dir := t.TempDir()
-	seeder, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(TestingSeedConfig(t, dir)))
+	seeder, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(TestingSeedConfig(t, dir)))
 	require.NoError(t, err)
 	defer seeder.Close()
 
-	leecher, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(TestingLeechConfig(t, testutil.Autodir(t))))
+	leecher, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(TestingLeechConfig(t, testutil.Autodir(t))))
 	require.NoError(t, err)
 	defer leecher.Close()
 
@@ -993,11 +993,11 @@ func TestDownloadRange(t *testing.T) {
 		return func(t *testing.T) {
 			// log.Println(t.Name(), n, offset, length)
 			datadir := t.TempDir()
-			from, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(TestingSeedConfig(t, datadir)))
+			from, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(TestingSeedConfig(t, datadir)))
 			require.NoError(t, err)
 			defer from.Close()
 
-			to, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(TestingLeechConfig(t, t.TempDir())))
+			to, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(TestingLeechConfig(t, t.TempDir())))
 			require.NoError(t, err)
 			defer to.Close()
 
@@ -1055,11 +1055,11 @@ func TestTorrentPieceLengthMultipleOfTotalLength(t *testing.T) {
 	// this test is important! it checks the case where a torrent total length is a multiple of the piece length exactly.
 	// rare but possible. requires we set the amount of data equal to n * PieceLength.
 	dir := t.TempDir()
-	seeder, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(TestingSeedConfig(t, dir)))
+	seeder, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(TestingSeedConfig(t, dir)))
 	require.NoError(t, err)
 	defer seeder.Close()
 
-	leecher, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(TestingLeechConfig(t, testutil.Autodir(t))))
+	leecher, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(TestingLeechConfig(t, testutil.Autodir(t))))
 	require.NoError(t, err)
 	defer leecher.Close()
 
@@ -1155,7 +1155,7 @@ func TestProtocolSwarmManagement(t *testing.T) {
 		t.Skip("need to be reworked since we removed the range loop")
 
 		datadir := t.TempDir()
-		from, err := torrenttestx.Autosocket(t).Bind(
+		from, err := torrenttestx.Autosocket(t).BindMaybe(
 			torrent.NewClient(
 				TestingSeedConfig(
 					t,
@@ -1163,8 +1163,8 @@ func TestProtocolSwarmManagement(t *testing.T) {
 					torrent.ClientConfigHandshakeTimeout(200*time.Millisecond),
 					torrent.ClientConfigDialTimeouts(20*time.Millisecond, 200*time.Millisecond),
 				),
-			),
-		)
+			))
+
 		require.NoError(t, err)
 		defer from.Close()
 
@@ -1227,7 +1227,7 @@ func TestTorrentCompleteEventOnDownload(t *testing.T) {
 	md, err := torrent.NewFromInfo(info, torrent.OptionStorage(sstore))
 	require.NoError(t, err)
 
-	seeder, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(TestingSeedConfig(t, seeddir)))
+	seeder, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(TestingSeedConfig(t, seeddir)))
 	require.NoError(t, err)
 	defer seeder.Close()
 
@@ -1243,7 +1243,7 @@ func TestTorrentCompleteEventOnDownload(t *testing.T) {
 	lmd, err := torrent.NewFromInfo(info, torrent.OptionStorage(lstore))
 	require.NoError(t, err)
 
-	leecher, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(TestingLeechConfig(t, leechdir)))
+	leecher, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(TestingLeechConfig(t, leechdir)))
 	require.NoError(t, err)
 	defer leecher.Close()
 
@@ -1286,7 +1286,7 @@ func TestTorrentCompleteEventOnSeeder(t *testing.T) {
 	md, err := torrent.NewFromInfo(info, torrent.OptionStorage(sstore))
 	require.NoError(t, err)
 
-	seeder, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(TestingSeedConfig(t, seeddir)))
+	seeder, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(TestingSeedConfig(t, seeddir)))
 	require.NoError(t, err)
 	defer seeder.Close()
 
@@ -1332,7 +1332,7 @@ func TestVerifyTorrentComplete(t *testing.T) {
 		md, err := torrent.NewFromInfo(info, torrent.OptionStorage(sstore))
 		require.NoError(t, err)
 
-		cl, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(TestingSeedConfig(t, seeddir)))
+		cl, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(TestingSeedConfig(t, seeddir)))
 		require.NoError(t, err)
 		defer cl.Close()
 
@@ -1373,7 +1373,7 @@ func TestVerifyTorrentComplete(t *testing.T) {
 		md, err := torrent.NewFromInfo(info, torrent.OptionStorage(storage.NewFile(emptydir)))
 		require.NoError(t, err)
 
-		cl, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(TestingLeechConfig(t, emptydir)))
+		cl, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(TestingLeechConfig(t, emptydir)))
 		require.NoError(t, err)
 		defer cl.Close()
 

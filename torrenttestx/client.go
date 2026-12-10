@@ -98,9 +98,9 @@ func ClientWithDHT(t testing.TB, d *dht.Server, binder autobind.Autobind, mdcach
 	cdir := t.TempDir()
 
 	gateway := testx.Must(binder.Gateway())(t)
-	testx.Must(gateway.Bind(d, nil))(t)
+	testx.Must(gateway.Bind(d))(t)
 
-	return testx.Must(gateway.Bind(
+	return testx.Must(gateway.BindMaybe(
 		torrent.NewClient(
 			torrent.NewDefaultClientConfig(
 				mdcache,

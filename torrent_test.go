@@ -39,7 +39,7 @@ func testEmptyFilesAndZeroPieceLength(t *testing.T, dir string, cfg *torrent.Cli
 	ctx, done := testx.Context(t)
 	defer done()
 
-	cl, err := torrent.Autosocket(t).Bind(torrent.NewClient(cfg))
+	cl, err := torrent.Autosocket(t).BindMaybe(torrent.NewClient(cfg))
 	require.NoError(t, err)
 	defer cl.Close()
 	ib, err := bencode.Marshal(metainfo.Info{
@@ -107,11 +107,11 @@ func TestDHTAnnouncer(t *testing.T) {
 		d := torrenttestx.QuickDHT(t)
 		gw, err := autobind.NewLoopback().Gateway()
 		require.NoError(t, err)
-		_, err = gw.Bind(d, nil)
+		_, err = gw.Bind(d)
 		require.NoError(t, err)
-		cl, err := gw.Bind(
-			torrent.NewClient(torrent.TestingConfig(t, dir, torrent.ClientConfigDHT(d))),
-		)
+		cl, err := gw.BindMaybe(torrent.NewClient(
+			torrent.TestingConfig(t, dir, torrent.ClientConfigDHT(d))))
+
 		require.NoError(t, err)
 		defer cl.Close()
 
@@ -141,11 +141,11 @@ func TestDHTAnnouncer(t *testing.T) {
 		d := torrenttestx.QuickDHT(t)
 		gw, err := autobind.NewLoopback().Gateway()
 		require.NoError(t, err)
-		_, err = gw.Bind(d, nil)
+		_, err = gw.Bind(d)
 		require.NoError(t, err)
-		cl, err := gw.Bind(
-			torrent.NewClient(torrent.TestingConfig(t, dir, torrent.ClientConfigDHT(d))),
-		)
+		cl, err := gw.BindMaybe(torrent.NewClient(
+			torrent.TestingConfig(t, dir, torrent.ClientConfigDHT(d))))
+
 		require.NoError(t, err)
 		defer cl.Close()
 

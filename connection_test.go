@@ -32,7 +32,7 @@ import (
 // Have that would potentially alter it.
 func TestSendBitfieldThenHave(t *testing.T) {
 	cfg := TestingConfig(t, t.TempDir(), ClientConfigSeed(true))
-	cl, err := Autosocket(t).Bind(NewClient(cfg))
+	cl, err := Autosocket(t).BindMaybe(NewClient(cfg))
 	require.NoError(t, err)
 
 	ts, err := New(metainfo.Hash{})

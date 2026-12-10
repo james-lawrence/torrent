@@ -29,7 +29,7 @@ func TestReader(t *testing.T) {
 		dir := t.TempDir()
 		mi := testutil.GreetingTestTorrent(dir)
 
-		cl, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(torrent.TestingConfig(t, dir, torrent.ClientConfigSeed(true))))
+		cl, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(torrent.TestingConfig(t, dir, torrent.ClientConfigSeed(true))))
 		require.NoError(t, err)
 		defer cl.Close()
 
@@ -64,7 +64,7 @@ func TestReader(t *testing.T) {
 		id := metainfo.NewHashFromBytes(encoded)
 		root := filepath.Join(dir, id.String())
 
-		cl, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(torrent.TestingConfig(t, dir, torrent.ClientConfigSeed(true))))
+		cl, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(torrent.TestingConfig(t, dir, torrent.ClientConfigSeed(true))))
 		require.NoError(t, err)
 		defer cl.Close()
 
@@ -97,7 +97,7 @@ func TestReader(t *testing.T) {
 		dir := t.TempDir()
 		mi := testutil.GreetingTestTorrent(dir)
 
-		cl, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(torrent.TestingConfig(t, dir, torrent.ClientConfigSeed(true))))
+		cl, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(torrent.TestingConfig(t, dir, torrent.ClientConfigSeed(true))))
 		require.NoError(t, err)
 		defer cl.Close()
 
@@ -160,7 +160,7 @@ func TestReader(t *testing.T) {
 		dir := t.TempDir()
 		mi := testutil.GreetingTestTorrent(dir)
 
-		cl, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(torrent.TestingConfig(t, dir, torrent.ClientConfigSeed(true))))
+		cl, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(torrent.TestingConfig(t, dir, torrent.ClientConfigSeed(true))))
 		require.NoError(t, err)
 		defer cl.Close()
 
@@ -189,7 +189,7 @@ func TestReader(t *testing.T) {
 		mi := testutil.GreetingTestTorrent(dir)
 
 		// leecher never gets a peer, so it never receives data.
-		cl, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(torrent.TestingConfig(t, t.TempDir(), torrent.ClientConfigSeed(false))))
+		cl, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(torrent.TestingConfig(t, t.TempDir(), torrent.ClientConfigSeed(false))))
 		require.NoError(t, err)
 		defer cl.Close()
 

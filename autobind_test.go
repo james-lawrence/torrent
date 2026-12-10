@@ -10,11 +10,11 @@ import (
 
 func TestSocketsBindSockets(t *testing.T) {
 	dir := t.TempDir()
-	s, err := torrent.Autosocket(t).Bind(torrent.NewClient(TestingSeedConfig(t, dir)))
+	s, err := torrent.Autosocket(t).BindMaybe(torrent.NewClient(TestingSeedConfig(t, dir)))
 	require.NoError(t, err)
 	defer s.Close()
 
-	l, err := torrent.Autosocket(t).Bind(torrent.NewClient(TestingLeechConfig(t, t.TempDir())))
+	l, err := torrent.Autosocket(t).BindMaybe(torrent.NewClient(TestingLeechConfig(t, t.TempDir())))
 	require.NoError(t, err)
 	defer l.Close()
 

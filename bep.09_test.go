@@ -47,7 +47,7 @@ func TestMetadataExtension(t *testing.T) {
 		seedingdir,
 		torrent.ClientConfigSeed(true),
 	)
-	seeder, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(cfg))
+	seeder, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(cfg))
 	require.NoError(t, err)
 	defer seeder.Close()
 
@@ -62,7 +62,7 @@ func TestMetadataExtension(t *testing.T) {
 	// we limit ourselves to tcp ipv4 here because of racing dialer.
 	// basically the receiving end will see multiple connections but only one
 	// will work. and the delay causes this test to take longer than it should.
-	leecher, err := torrenttestx.Autosocket(t).Bind(c, err)
+	leecher, err := torrenttestx.Autosocket(t).BindMaybe(c, err)
 	require.NoError(t, err)
 	defer leecher.Close()
 

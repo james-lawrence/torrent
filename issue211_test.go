@@ -23,7 +23,7 @@ func TestDropTorrentWithMmapStorageWhileHashing(t *testing.T) {
 	// over the network as the test runs.
 	cfg.DownloadRateLimiter = rate.NewLimiter(0, 0)
 
-	cl, err := torrent.Autosocket(t).Bind(torrent.NewClient(cfg))
+	cl, err := torrent.Autosocket(t).BindMaybe(torrent.NewClient(cfg))
 	require.NoError(t, err)
 	defer cl.Close()
 

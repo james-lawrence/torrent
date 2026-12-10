@@ -29,13 +29,19 @@ type Gateway struct {
 	Bindable
 }
 
-// Bind to the given client if err is nil.
-func (t Gateway) Bind[T Binder](b T, err error) (_zero T, _ error) {
+// Bind the given binder (dht, client) to the gateway's sockets.
+func (t Gateway) Bind[T Binder](b T) (T, error) {
+	return b, t.Bindable.Bind(b)
+}
+
+// BindMaybe binds the given binder if err is nil, otherwise returns the error.
+// consumes the result of constructors like NewClient.
+func (t Gateway) BindMaybe[T Binder](b T, err error) (_zero T, _ error) {
 	if err != nil {
 		return _zero, err
 	}
 
-	return b, t.Bindable.Bind(b)
+	return t.Bind(b)
 }
 
 // NewSocketsBind binds a set of sockets to the client.

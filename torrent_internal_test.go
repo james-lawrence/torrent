@@ -160,7 +160,7 @@ func TestPieceHashFailed(t *testing.T) {
 // Check the behaviour of Torrent.Metainfo when metadata is not completed.
 func TestTorrentMetainfoIncompleteMetadata(t *testing.T) {
 	cfg := TestingConfig(t, t.TempDir())
-	cl, err := Autosocket(t).Bind(NewClient(cfg))
+	cl, err := Autosocket(t).BindMaybe(NewClient(cfg))
 	require.NoError(t, err)
 	defer cl.Close()
 

@@ -55,11 +55,11 @@ func Example_customNetworkProtocols() {
 	defer l.Close()
 
 	s := sockets.New(l, &net.Dialer{LocalAddr: l.Addr()})
-	c, _ := torrent.NewGateway(torrent.NewSocketsBind(s)).Bind(torrent.NewClient(torrent.NewDefaultClientConfig(
+	c, _ := torrent.NewGateway(torrent.NewSocketsBind(s)).BindMaybe(torrent.NewClient(torrent.NewDefaultClientConfig(
 		torrent.NewMetadataCache(os.TempDir()),
 		storage.NewFile(os.TempDir()),
-		// torrent.ClientConfigBootstrapGlobal,
 	)))
+
 	defer c.Close()
 
 	if metadata, err = torrent.NewFromMagnet("magnet:?xt=urn:btih:ZOCMZQIPFFW7OLLMIC5HUB6BPCSDEOQU"); err != nil {

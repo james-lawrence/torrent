@@ -26,7 +26,7 @@ func TestTuneVerifyBitmap(t *testing.T) {
 	info, _, err := torrenttest.Random(dir, uint64(pieceLength)*pieces, metainfo.OptionPieceLength(pieceLength))
 	require.NoError(t, err)
 
-	cl, err := Autosocket(t).Bind(NewClient(TestingConfig(t, t.TempDir())))
+	cl, err := Autosocket(t).BindMaybe(NewClient(TestingConfig(t, t.TempDir())))
 	require.NoError(t, err)
 	defer cl.Close()
 

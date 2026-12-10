@@ -168,7 +168,7 @@ func DownloadCancelTest(t *testing.T, sb Gateway, lb Gateway, ps TestDownloadCan
 		greetingTempDir,
 		ClientConfigSeed(true),
 	)
-	seeder, err := sb.Bind(NewClient(cfg))
+	seeder, err := sb.BindMaybe(NewClient(cfg))
 	require.NoError(t, err)
 	defer seeder.Close()
 
@@ -185,7 +185,7 @@ func DownloadCancelTest(t *testing.T, sb Gateway, lb Gateway, ps TestDownloadCan
 		t,
 		leecherDataDir,
 	)
-	leecher, err := lb.Bind(NewClient(lcfg))
+	leecher, err := lb.BindMaybe(NewClient(lcfg))
 	require.NoError(t, err)
 	defer leecher.Close()
 
@@ -202,7 +202,7 @@ func DownloadCancelTest(t *testing.T, sb Gateway, lb Gateway, ps TestDownloadCan
 
 // Ensure that it's an error for a peer to send an invalid have message.
 func TestPeerInvalidHave(t *testing.T) {
-	cl, err := Autosocket(t).Bind(NewClient(TestingConfig(t, t.TempDir())))
+	cl, err := Autosocket(t).BindMaybe(NewClient(TestingConfig(t, t.TempDir())))
 	require.NoError(t, err)
 	defer cl.Close()
 	info := &metainfo.Info{
@@ -226,7 +226,7 @@ func TestPeerInvalidHave(t *testing.T) {
 // Check that when the listen port is 0, all the protocols listened on have
 // the same port, and it isn't zero.
 func TestClientDynamicListenPortAllProtocols(t *testing.T) {
-	cl, err := Autosocket(t).Bind(NewClient(TestingConfig(t, t.TempDir())))
+	cl, err := Autosocket(t).BindMaybe(NewClient(TestingConfig(t, t.TempDir())))
 	require.NoError(t, err)
 	defer cl.Close()
 	port := cl.LocalPort16()
@@ -248,7 +248,7 @@ func TestSetMaxEstablishedConn(t *testing.T) {
 		cfg.Handshaker = connections.NewHandshaker(
 			connections.NewFirewall(),
 		)
-		cl, err := Autosocket(t).Bind(NewClient(cfg))
+		cl, err := Autosocket(t).BindMaybe(NewClient(cfg))
 		require.NoError(t, err)
 		defer cl.Close()
 		ts, err := NewFromMetaInfo(mi)
@@ -293,7 +293,7 @@ func TestAddMetainfoWithNodes(t *testing.T) {
 	// For now, we want to just jam the nodes into the table, without
 	// verifying them first. Also the DHT code doesn't support mixing secure
 	// and insecure nodes if security is enabled (yet).
-	cl, err := Autosocket(t).Bind(NewClient(cfg))
+	cl, err := Autosocket(t).BindMaybe(NewClient(cfg))
 	require.NoError(t, err)
 	defer cl.Close()
 	sum := func() (ret int64) {
@@ -319,11 +319,12 @@ func TestTuneRecordMetadata(t *testing.T) {
 	// ensure we dont panic when shutting down a torrent with record metadata.
 	dir := t.TempDir()
 
-	c, err := Autosocket(t).Bind(NewClient(TestingConfig(
+	c, err := Autosocket(t).BindMaybe(NewClient(TestingConfig(
 		t,
 		dir,
 		ClientConfigSeed(true),
 	)))
+
 	require.NoError(t, err)
 	defer c.Close()
 	metadata, err := NewFromMagnet("magnet:?xt=urn:btih:ZOCMZQIPFFW7OLLMIC5HUB6BPCSDEOQU")

@@ -40,7 +40,7 @@ func TestTuneDownloadRange(t *testing.T) {
 	smd, err := torrent.NewFromInfo(info, torrent.OptionChunk(bytesx.KiB), torrent.OptionStorage(sstore))
 	require.NoError(t, err)
 
-	seeder, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(torrent.TestingConfig(t, seeddir, torrent.ClientConfigSeed(true))))
+	seeder, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(torrent.TestingConfig(t, seeddir, torrent.ClientConfigSeed(true))))
 	require.NoError(t, err)
 	defer seeder.Close()
 
@@ -56,7 +56,7 @@ func TestTuneDownloadRange(t *testing.T) {
 		lmd, err := torrent.NewFromInfo(info, torrent.OptionChunk(bytesx.KiB), torrent.OptionStorage(lstore))
 		require.NoError(t, err)
 
-		leecher, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(torrent.TestingConfig(t, leechdir, torrent.ClientConfigSeed(true))))
+		leecher, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(torrent.TestingConfig(t, leechdir, torrent.ClientConfigSeed(true))))
 		require.NoError(t, err)
 		defer leecher.Close()
 
@@ -87,7 +87,7 @@ func TestTuneDownloadRange(t *testing.T) {
 		lmd, err := torrent.NewFromInfo(info, torrent.OptionChunk(bytesx.KiB), torrent.OptionStorage(lstore))
 		require.NoError(t, err)
 
-		leecher, err := torrenttestx.Autosocket(t).Bind(torrent.NewClient(torrent.TestingConfig(t, leechdir, torrent.ClientConfigSeed(false))))
+		leecher, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(torrent.TestingConfig(t, leechdir, torrent.ClientConfigSeed(false))))
 		require.NoError(t, err)
 		defer leecher.Close()
 
