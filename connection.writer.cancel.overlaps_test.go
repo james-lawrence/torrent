@@ -40,8 +40,33 @@ func TestWriterStateCancelOverlaps(t *testing.T) {
 		require.Zero(t, ws.buffer.Len(), "nothing was received, nothing should be cancelled")
 	})
 
+	t.Run("does nothing outside endgame", func(t *testing.T) {
+		ws := newTestWriterState(t)
+		ws.t.chunks.fill(ws.t.chunks.missing, uint64(ws.t.chunks.cmaximum))
+
+		reqs, err := ws.t.chunks.Pop(int(ws.t.chunks.cmaximum), ws.t.chunks.missing.Clone())
+		require.NoError(t, err)
+		require.NotEmpty(t, reqs)
+
+		ws.mutate(func(ws *writerstate) {
+			for _, r := range reqs {
+				ws.requests[r.Digest] = r
+				ws.requested.AddInt(ws.t.chunks.requestCID(r))
+			}
+		})
+
+		require.NoError(t, ws.t.chunks.Verify(reqs[0]))
+
+		ws.idletimeout = ws.cfg.keepAliveTimeout
+		ws.cancelOverlaps()
+
+		require.Equal(t, len(reqs), ws.requestsLen())
+		require.Zero(t, ws.buffer.Len(), "not in endgame, nothing should be cancelled")
+	})
+
 	t.Run("cancels a request whose chunk arrived from another connection", func(t *testing.T) {
 		ws := newTestWriterState(t)
+		ws.idletimeout = ws.cfg.endgameIdleTimeout
 		ws.t.chunks.fill(ws.t.chunks.missing, uint64(ws.t.chunks.cmaximum))
 
 		reqs, err := ws.t.chunks.Pop(int(ws.t.chunks.cmaximum), ws.t.chunks.missing.Clone())
@@ -75,6 +100,7 @@ func TestWriterStateCancelOverlaps(t *testing.T) {
 
 	t.Run("cancels a request whose piece completed", func(t *testing.T) {
 		ws := newTestWriterState(t)
+		ws.idletimeout = ws.cfg.endgameIdleTimeout
 		ws.t.chunks.fill(ws.t.chunks.missing, uint64(ws.t.chunks.cmaximum))
 
 		reqs, err := ws.t.chunks.Pop(int(ws.t.chunks.cmaximum), ws.t.chunks.missing.Clone())
@@ -102,6 +128,7 @@ func TestWriterStateCancelOverlaps(t *testing.T) {
 
 	t.Run("cancels every fulfilled request in one pass", func(t *testing.T) {
 		ws := newTestWriterState(t)
+		ws.idletimeout = ws.cfg.endgameIdleTimeout
 		ws.t.chunks.fill(ws.t.chunks.missing, uint64(ws.t.chunks.cmaximum))
 
 		reqs, err := ws.t.chunks.Pop(int(ws.t.chunks.cmaximum), ws.t.chunks.missing.Clone())

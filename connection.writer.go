@@ -375,11 +375,17 @@ func (ws *writerstate) clearRequestsLocked(reqs ...request) (ok bool) {
 // connection. endgame hands the same chunk to several connections, without the cancel the slower
 // peers still send it and the data is wasted. overlaps only happen in endgame, otherwise nothing is fulfilled behind our back and this finds nothing.
 func (ws *writerstate) cancelOverlaps() {
-	if ws.requestsLen() == 0 {
+	// the idle timeout is only shortened once the torrent has entered endgame.
+	if ws.idletimeout != ws.cfg.endgameIdleTimeout || ws.requestsLen() == 0 {
 		return
 	}
 
 	requested := ws.view(func(ws *writerstate) *roaring.Bitmap { return ws.requested.Clone() })
+
+	var cancelled int
+	defer func() {
+		ws.cfg.debug().Printf("c(%p) seed(%t) cancelled %d overlapping requests of %d outstanding\n", ws.connection, ws.t.seeding(), cancelled, requested.GetCardinality())
+	}()
 
 	for _, r := range ws.t.chunks.Read(rcoptFullfilled(requested)) {
 		var cleared bool
@@ -392,6 +398,8 @@ func (ws *writerstate) cancelOverlaps() {
 			ws.cfg.debug().Printf("c(%p) failed to cancel request %s: %v\n", ws.connection, r, err)
 			return
 		}
+
+		cancelled++
 	}
 }
 
