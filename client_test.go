@@ -763,9 +763,11 @@ func TestTorrentDroppedBeforeGotInfo(t *testing.T) {
 
 	select {
 	case <-tt.GotInfo():
-		t.FailNow()
 	default:
+		t.FailNow()
 	}
+
+	require.Nil(t, tt.Info())
 }
 
 func TestTorrentDownloadAll(t *testing.T) {

@@ -29,6 +29,7 @@ import (
 	"github.com/james-lawrence/torrent/internal/backoffx"
 	"github.com/james-lawrence/torrent/internal/bitmapx"
 	"github.com/james-lawrence/torrent/internal/bytesx"
+	"github.com/james-lawrence/torrent/internal/chansync"
 	"github.com/james-lawrence/torrent/internal/errorsx"
 	"github.com/james-lawrence/torrent/internal/iox"
 	"github.com/james-lawrence/torrent/internal/langx"
@@ -251,7 +252,9 @@ func TunePublicTrackers(trackers ...string) Tuner {
 		go func() {
 			<-t.GotInfo()
 
-			if t.info.Private != nil && langx.Zero(t.info.Private) {
+			// the channel is also closed when the torrent closes without the info.
+			info := t.Info()
+			if info == nil || (info.Private != nil && langx.Zero(info.Private)) {
 				return
 			}
 
@@ -838,7 +841,9 @@ type torrent struct {
 	tasks *asynccompute.Pool[func(context.Context) error]
 
 	readabledataavailable atomic.Bool
-	metainfoAvailable     atomic.Bool
+
+	// set once the info is available or the torrent is closed, see GotInfo.
+	gotinfo chansync.SetOnce
 
 	// set by the first Client.Start of the torrent. the client also loads torrents on its own
 	// (a peer connecting, a dht announce) to seed them, those loads do not set it, so the first
@@ -1115,7 +1120,7 @@ func (t *torrent) onSetInfo() {
 		}
 	}
 
-	t.metainfoAvailable.Store(true)
+	t.gotinfo.Set()
 	t.event.Broadcast()
 	t.updateWantPeersEvent()
 	t.startWebseeds()
@@ -1232,6 +1237,7 @@ func (t *torrent) close() error {
 		return nil
 	default:
 		close(t.closed)
+		t.gotinfo.Set()
 		t.wantpeers.Close() // wakes the announcers so they stop.
 		go t.tasks.Close()  // not waited on, close holds the torrent lock and a task can be waiting for it.
 	}
@@ -1820,24 +1826,7 @@ func (t *torrent) piece(i int) *metainfo.Piece {
 // Returns a channel that is closed when the info (.Info()) for the torrent
 // has become available.
 func (t *torrent) GotInfo() <-chan struct{} {
-	m := make(chan struct{})
-	go func() {
-		t.event.L.Lock()
-		defer func() {
-			t.event.L.Unlock()
-			close(m)
-		}()
-
-		for !t.metainfoAvailable.Load() {
-			t.event.Wait()
-			select {
-			case <-t.closed:
-				return
-			default:
-			}
-		}
-	}()
-	return m
+	return t.gotinfo.Done()
 }
 
 // Returns the metainfo info dictionary, or nil if it's not yet available.
