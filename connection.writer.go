@@ -22,6 +22,7 @@ import (
 	"github.com/james-lawrence/torrent/internal/atomicx"
 	"github.com/james-lawrence/torrent/internal/backoffx"
 	"github.com/james-lawrence/torrent/internal/bitmapx"
+	"github.com/james-lawrence/torrent/internal/cryptox"
 	"github.com/james-lawrence/torrent/internal/errorsx"
 	"github.com/james-lawrence/torrent/internal/langx"
 	"github.com/james-lawrence/torrent/internal/netx"
@@ -240,6 +241,7 @@ func newWriterState(cn *connection) *writerstate {
 		requested:          roaring.New(),
 		bufferLimit:        writebufferscapacity,
 		idletimeout:        cn.cfg.keepAliveTimeout,
+		priority:           bitmapx.RandomSubsetFromSource(bitmapx.Fill(cn.t.chunks.cmaximum), max(1, uint64(cn.t.chunks.cmaximum)/8), cryptox.NewChaCha8(cn.remoteAddr.String())),
 		nextReap:           timex.NegInf(),
 		buffer:             bytes.NewBuffer(make([]byte, 0, writebufferscapacity)),
 		pool: sync.Pool{New: func() any {
@@ -280,7 +282,8 @@ type writerstate struct {
 	*connection
 	bufferLimit         int
 	keepAliveTimeout    time.Duration
-	idletimeout         time.Duration // the writer wakes up at least this often, shortened in endgame. owned by the writer goroutine.
+	idletimeout         time.Duration   // the writer wakes up at least this often, shortened in endgame. owned by the writer goroutine.
+	priority            *roaring.Bitmap // chunks requested before the rest, a random subset seeded by the peer's address so connections prefer different chunks.
 	nextbitmap          time.Time
 	chokeduntil         time.Time
 	seed                bool
@@ -686,6 +689,11 @@ func (t _connWriterClosed) Update(ctx context.Context, _ *cstate.Shared) (r csta
 	// endgame is never left once entered, the completed pieces only grow.
 	if ws.idletimeout != ws.cfg.endgameIdleTimeout && ws.t.chunks.Read(rcoptEndgame) {
 		ws.idletimeout = ws.cfg.endgameIdleTimeout
+
+		// the priority chosen at startup covered every chunk, most of which are done by now.
+		// choose again from what remains so each connection starts on its own share of it.
+		remaining := ws.t.chunks.Read(rcoptRequestPool)
+		ws.priority = bitmapx.RandomSubsetFromSource(remaining, max(1, remaining.GetCardinality()/8), cryptox.NewChaCha8(ws.remoteAddr.String()))
 	}
 
 	ws.cancelOverlaps()
@@ -889,7 +897,12 @@ func (t _connwriterRequests) genrequests(available *roaring.Bitmap, msg messageW
 	})
 
 	max := max(0, t.lowrequestwatermark-t.requestsLen())
-	reqs = t.t.chunks.Write(wcoptPop(max, wcoptPopRatio(1, pending)))
+	// the selectors must not overlap, in endgame outstanding chunks are offered again
+	// and the rest would pick the priority chunks a second time.
+	reqs = t.t.chunks.Write(wcoptPop(max,
+		wcoptPopPriority(0.25, pending, t.priority),
+		wcoptPopRemainder(1, pending, t.priority),
+	))
 
 	if max > 0 && len(reqs) == 0 {
 		unavailable = t.t.chunks.Read(func(c *chunks) empty {
