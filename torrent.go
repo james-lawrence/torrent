@@ -304,11 +304,9 @@ func TuneAnnounceOnce(options ...tracker.AnnounceOption) Tuner {
 		var failed error
 
 		for _, uri := range t.md.Trackers {
-			// the context bounds how long to wait for room in the backlog, it is also the one the task runs with so
-			// the task does not use it, the announce has its own timeout.
 			qctx, done := context.WithTimeout(context.Background(), time.Second)
-			failed = errors.Join(failed, t.tasks.Run(qctx, func(context.Context) error {
-				_, peers, err := TrackerAnnounceOnce(context.Background(), t, uri, options...)
+			failed = errors.Join(failed, t.tasks.MaybeRun(qctx, func(ctx context.Context) error {
+				_, peers, err := TrackerAnnounceOnce(ctx, t, uri, options...)
 				if err = errorsx.Ignore(err, ErrNoPeers); err != nil {
 					t.cln.config.errors().Printf("announce failed infohash=%s tracker=%s outcome=%s reason=%q\n", t.md.ID, traceTrackerURI(uri), traceTrackerOutcome(err), traceTrackerReason(err))
 					return nil
@@ -1901,10 +1899,16 @@ func (t *torrent) ping(addr net.UDPAddr) {
 		return
 	}
 
-	go func() {
-		ret := dht.Ping3S(context.Background(), t.cln.config.dht, addr.AddrPort(), t.cln.config.dht.ID(addr.AddrPort()))
+	qctx, done := context.WithTimeout(context.Background(), time.Second)
+	defer done()
+
+	if err := t.tasks.MaybeRun(qctx, func(ctx context.Context) error {
+		ret := dht.Ping3S(ctx, t.cln.config.dht, addr.AddrPort(), t.cln.config.dht.ID(addr.AddrPort()))
 		if errorsx.Ignore(ret.Err, context.DeadlineExceeded) != nil {
 			t.cln.config.debug().Println("failed to ping address", ret.Err)
 		}
-	}()
+		return nil
+	}); err != nil {
+		t.cln.config.debug().Println("failed to queue ping", err)
+	}
 }

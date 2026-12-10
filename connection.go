@@ -1068,7 +1068,16 @@ func (cn *connection) peerHasWantedPieces() bool {
 func (cn *connection) setTorrent(t *torrent) {
 	if cn.t != nil {
 		cn.cfg.errors().Println("BUG: connection already associated with a torrent")
-		go cn.Close()
+
+		qctx, done := context.WithTimeout(context.Background(), time.Second)
+		defer done()
+
+		if err := t.tasks.MaybeRun(qctx, func(context.Context) error {
+			cn.Close()
+			return nil
+		}); err != nil {
+			cn.cfg.errors().Println("failed to queue close of the connection", err)
+		}
 	}
 	cn.t = t
 

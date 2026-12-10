@@ -26,6 +26,17 @@ type Pool[T any] struct {
 // Run queues the workload, it blocks while the backlog is full. the context given is the one
 // the workload is run with. Run must not be called once the pool is closed.
 func (t *Pool[T]) Run(ctx context.Context, w T) error {
+	return t.enqueue(ctx, ctx, w)
+}
+
+// MaybeRun is Run for workloads that should not be bound by the context given: ctx only limits how long to wait for
+// room in the backlog, the workload runs with its values but without its cancellation or deadline.
+func (t *Pool[T]) MaybeRun(ctx context.Context, w T) error {
+	return t.enqueue(ctx, context.WithoutCancel(ctx), w)
+}
+
+// enqueue queues the workload, waiting for room in the backlog until ctx is done. the workload runs with run.
+func (t *Pool[T]) enqueue(ctx context.Context, run context.Context, w T) error {
 	// checked up front rather than left to the select below: once ctx is
 	// already done, the send on t.queued is typically also ready (it only
 	// blocks when the backlog is full), so select would otherwise pick
@@ -36,7 +47,7 @@ func (t *Pool[T]) Run(ctx context.Context, w T) error {
 	}
 
 	select {
-	case t.queued <- pending{workload: func() error { return t.async(ctx, w) }}:
+	case t.queued <- pending{workload: func() error { return t.async(run, w) }}:
 		return nil
 	case <-ctx.Done():
 		return context.Cause(ctx)
