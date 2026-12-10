@@ -744,6 +744,9 @@ func (cn *connection) ReadOne(ctx context.Context, decoder *pp.Decoder, ws *writ
 	case pp.Choke:
 		ws.mutate(func(ws *writerstate) {
 			ws.PeerChoked = true
+			if n := len(ws.requests); n > 0 {
+				cn.cfg.debug().Printf("c(%p) seed(%t) peer choked us, releasing %d outstanding requests fast(%t)\n", cn, cn.t.seeding(), n, cn.supported(pp.ExtensionBitFast))
+			}
 			ws.deleteAllRequestsLocked()
 		})
 		// We can then reset our interest.
@@ -830,6 +833,7 @@ func (cn *connection) ReadOne(ctx context.Context, decoder *pp.Decoder, ws *writ
 
 		req := newRequestFromMessage(&msg)
 		cn.chunksRejected.Add(1)
+		cn.cfg.debug().Printf("c(%p) seed(%t) peer rejected request %s\n", cn, cn.t.seeding(), req)
 		// the peer will never serve this request, hand the chunk back to the pool. merely forgetting the
 		// request leaves the chunk inflight forever, only missing chunks are requested outside of endgame.
 		ws.mutate(func(ws *writerstate) { ws.releaseRequestLocked(req) })

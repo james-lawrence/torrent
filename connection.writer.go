@@ -436,8 +436,16 @@ func (ws *writerstate) reapExpiredRequestsLocked() (reaped int) {
 		return 0
 	}
 
+	var oldest time.Duration
+	defer func() {
+		if reaped > 0 {
+			ws.cfg.debug().Printf("c(%p) seed(%t) reaped %d expired requests, oldest %s, %d still outstanding\n", ws.connection, ws.t.seeding(), reaped, oldest, len(ws.requests))
+		}
+	}()
+
 	for _, r := range ws.requests {
 		if deadline := r.Reserved.Add(ws.t.chunks.gracePeriod); deadline.Before(ts) {
+			oldest = max(oldest, ts.Sub(r.Reserved))
 			ws.releaseRequestLocked(r)
 			reaped++
 		} else if ws.nextReap.Before(deadline) {
