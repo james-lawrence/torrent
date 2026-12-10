@@ -9,22 +9,29 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/james-lawrence/torrent/internal/chansync"
 	"github.com/james-lawrence/torrent/internal/errorsx"
 	"github.com/james-lawrence/torrent/internal/langx"
 )
 
+// ErrClosed is returned when queueing a workload on a pool that is closed.
+const ErrClosed = errorsx.String("asynccompute: pool closed")
+
 // Pool of workers.
 type Pool[T any] struct {
 	workers  int
-	shutdown sync.WaitGroup // track active compute routines
-	closed   sync.Once      // guards closing queued so Close is idempotent
+	active   atomic.Int64     // workers started, at most workers.
+	idle     atomic.Int64     // workers waiting for work.
+	shutdown sync.WaitGroup   // track active compute routines
+	closing  chansync.SetOnce // set by Close, workloads are not accepted afterwards.
+	spawning sync.Mutex       // serialises starting workers with Close, see spawn.
 	async    func(ctx context.Context, w T) error
 	queued   chan pending
 	failed   atomic.Pointer[error]
 }
 
 // Run queues the workload, it blocks while the backlog is full. the context given is the one
-// the workload is run with. Run must not be called once the pool is closed.
+// the workload is run with. returns ErrClosed once the pool is closed.
 func (t *Pool[T]) Run(ctx context.Context, w T) error {
 	return t.enqueue(ctx, ctx, w)
 }
@@ -46,9 +53,16 @@ func (t *Pool[T]) enqueue(ctx context.Context, run context.Context, w T) error {
 		return context.Cause(ctx)
 	}
 
+	if t.closing.IsSet() {
+		return ErrClosed
+	}
+
 	select {
 	case t.queued <- pending{workload: func() error { return t.async(run, w) }}:
+		t.spawn()
 		return nil
+	case <-t.closing.Done():
+		return ErrClosed
 	case <-ctx.Done():
 		return context.Cause(ctx)
 	}
@@ -66,26 +80,78 @@ func (t *Pool[T]) CloseWithError(err error) error {
 		t.failed.CompareAndSwap(nil, &err)
 	}
 
-	t.closed.Do(func() { close(t.queued) })
+	t.closing.Set()
+
+	// barrier, a spawn either completed (its worker is counted) or observes closing and starts nothing.
+	t.spawning.Lock()
+	t.spawning.Unlock() //nolint:staticcheck // empty critical section is the barrier.
+
 	t.shutdown.Wait()
 	return langx.Zero(t.failed.Load())
 }
 
-func (t *Pool[T]) init() *Pool[T] {
-	t.shutdown.Add(int(t.workers))
-	for range t.workers {
-		go func() {
-			defer t.shutdown.Done()
-			for pending := range t.queued {
-				// only record failures, a successful workload must not mask a later error.
-				if cause := errorsx.LogErr(pending.workload()); cause != nil {
-					t.failed.CompareAndSwap(nil, &cause)
-				}
-			}
-		}()
+// acquire claims a worker slot, false when all the workers are started.
+func (t *Pool[T]) acquire() bool {
+	for {
+		n := t.active.Load()
+		if n >= int64(t.workers) {
+			return false
+		}
+
+		if t.active.CompareAndSwap(n, n+1) {
+			return true
+		}
+	}
+}
+
+// spawn starts a worker when the queued work outnumbers the idle workers and there is a free slot. workers are
+// started on demand and stay until the pool is closed, a pool that was never used holds no goroutines.
+func (t *Pool[T]) spawn() {
+	// WaitGroup.Add must not race Close's Wait, once Close has passed the barrier no worker is started.
+	t.spawning.Lock()
+	defer t.spawning.Unlock()
+
+	if t.closing.IsSet() || int64(len(t.queued)) <= t.idle.Load() {
+		return
 	}
 
-	return t
+	if !t.acquire() {
+		return
+	}
+
+	t.shutdown.Add(1)
+	go t.work()
+}
+
+func (t *Pool[T]) work() {
+	defer t.shutdown.Done()
+
+	t.idle.Add(1)
+	for {
+		select {
+		case pending := <-t.queued:
+			t.idle.Add(-1)
+			t.execute(pending)
+			t.idle.Add(1)
+		case <-t.closing.Done():
+			// run what was accepted before the pool closed.
+			for {
+				select {
+				case pending := <-t.queued:
+					t.execute(pending)
+				default:
+					return
+				}
+			}
+		}
+	}
+}
+
+func (t *Pool[T]) execute(p pending) {
+	// only record failures, a successful workload must not mask a later error.
+	if cause := errorsx.LogErr(p.workload()); cause != nil {
+		t.failed.CompareAndSwap(nil, &cause)
+	}
 }
 
 type pending struct {
@@ -123,8 +189,7 @@ func New[T any](async func(ctx context.Context, w T) error, options ...Option[T]
 		workers: runtime.NumCPU(),
 		queued:  make(chan pending, runtime.NumCPU()),
 		async:   async,
-	}, options...)).
-		init()
+	}, options...))
 }
 
 // gracefully shutdown by invoking close on each pool, in the order given, and waiting until its workers complete or

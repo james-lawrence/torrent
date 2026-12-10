@@ -3,6 +3,8 @@ package asynccompute_test
 import (
 	"context"
 	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/james-lawrence/torrent/internal/asynccompute"
@@ -70,6 +72,44 @@ func TestPoolClose(t *testing.T) {
 
 		require.NoError(t, pool.Run(t.Context(), 1))
 		require.ErrorIs(t, pool.CloseWithError(cause), cause)
+	})
+
+	t.Run("rejects workloads once closed", func(t *testing.T) {
+		var ran atomic.Int64
+		pool := asynccompute.New(func(ctx context.Context, n int) error {
+			ran.Add(1)
+			return nil
+		})
+
+		require.NoError(t, pool.Close())
+		require.ErrorIs(t, pool.Run(t.Context(), 1), asynccompute.ErrClosed)
+		require.ErrorIs(t, pool.MaybeRun(t.Context(), 1), asynccompute.ErrClosed)
+		require.Zero(t, ran.Load())
+	})
+
+	t.Run("queueing while closing neither panics nor races", func(t *testing.T) {
+		// regression: queueing on a closed pool panicked with a send on a closed channel, and starting a worker
+		// while Close waited raced the WaitGroup. meaningful under -race.
+		for range 200 {
+			pool := asynccompute.New(func(ctx context.Context, n int) error { return nil })
+
+			var producers sync.WaitGroup
+			for range 8 {
+				producers.Add(1)
+				go func() {
+					defer producers.Done()
+					for i := range 50 {
+						if err := pool.MaybeRun(t.Context(), i); err != nil {
+							require.ErrorIs(t, err, asynccompute.ErrClosed)
+						}
+					}
+				}()
+			}
+
+			require.NoError(t, pool.Close())
+			producers.Wait()
+			require.ErrorIs(t, pool.Run(t.Context(), 1), asynccompute.ErrClosed)
+		}
 	})
 
 	t.Run("is idempotent", func(t *testing.T) {
