@@ -23,6 +23,7 @@ import (
 	"github.com/anacrolix/missinggo/slices"
 	"github.com/james-lawrence/torrent/dht"
 	"github.com/james-lawrence/torrent/dht/int160"
+	"github.com/james-lawrence/torrent/internal/asynccompute"
 	"github.com/james-lawrence/torrent/internal/asyncx"
 	"github.com/james-lawrence/torrent/internal/atomicx"
 	"github.com/james-lawrence/torrent/internal/backoffx"
@@ -297,14 +298,29 @@ func TuneDownloadRange(offset int64, length int64) Tuner {
 	}
 }
 
-// Announce to trackers looking for at least one successful request that returns peers.
+// Announce once to each of the trackers, outside of the announce schedule. used for events (started, completed).
 func TuneAnnounceOnce(options ...tracker.AnnounceOption) Tuner {
 	return func(t *torrent) error {
-		go TrackerAnnounceUntil(context.Background(), t, func() bool {
-			return true
-		}, options...)
+		var failed error
 
-		return nil
+		for _, uri := range t.md.Trackers {
+			// the context bounds how long to wait for room in the backlog, it is also the one the task runs with so
+			// the task does not use it, the announce has its own timeout.
+			qctx, done := context.WithTimeout(context.Background(), time.Second)
+			failed = errors.Join(failed, t.tasks.Run(qctx, func(context.Context) error {
+				_, peers, err := TrackerAnnounceOnce(context.Background(), t, uri, options...)
+				if err = errorsx.Ignore(err, ErrNoPeers); err != nil {
+					t.cln.config.errors().Printf("announce failed infohash=%s tracker=%s outcome=%s reason=%q\n", t.md.ID, traceTrackerURI(uri), traceTrackerOutcome(err), traceTrackerReason(err))
+					return nil
+				}
+
+				t.addPeers(peers...)
+				return nil
+			}))
+			done()
+		}
+
+		return failed
 	}
 }
 
@@ -638,7 +654,11 @@ func zeroTorrent(md Metadata, options ...Tuner) *torrent {
 	chunkcond := sync.NewCond(&sync.Mutex{})
 	tmp := &torrent{
 		_mu: mu,
-		md:  md,
+		tasks: asynccompute.New(
+			func(ctx context.Context, w func(context.Context) error) error { return w(ctx) },
+			asynccompute.Backlog[func(context.Context) error](128),
+		),
+		md: md,
 		peers: newPeerPool(32, math.MaxUint64, func(p Peer) peerPriority {
 			return 0
 		}),
@@ -670,6 +690,10 @@ func newTorrent(cl *Client, src Metadata, options ...Tuner) *torrent {
 		md:  src,
 		cln: cl,
 		_mu: m,
+		tasks: asynccompute.New(
+			func(ctx context.Context, w func(context.Context) error) error { return w(ctx) },
+			asynccompute.Backlog[func(context.Context) error](128),
+		),
 		peers: newPeerPool(32, cl.config.PeerMaxAttempts, func(p Peer) peerPriority {
 			return bep40PriorityIgnoreError(cl.publicAddr(p.AddrPort), p.AddrPort)
 		}),
@@ -811,6 +835,9 @@ type torrent struct {
 	// broadcast when peers become wanted, see updateWantPeersEvent. waiters sample the generation before
 	// checking wantPeers so a broadcast is never lost.
 	wantpeers *asyncx.Wakeup
+
+	// rare one off background work, shutdown with the torrent.
+	tasks *asynccompute.Pool[func(context.Context) error]
 
 	readabledataavailable atomic.Bool
 	metainfoAvailable     atomic.Bool
@@ -1208,6 +1235,7 @@ func (t *torrent) close() error {
 	default:
 		close(t.closed)
 		t.wantpeers.Close() // wakes the announcers so they stop.
+		go t.tasks.Close()  // not waited on, close holds the torrent lock and a task can be waiting for it.
 	}
 
 	t.stopWebseeds()
