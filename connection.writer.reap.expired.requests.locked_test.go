@@ -92,4 +92,40 @@ func TestReapExpiredRequestsLocked(t *testing.T) {
 		require.NotContains(t, ws.requests, expired.Digest)
 		require.EqualValues(t, 1, ws.t.chunks.Cardinality(ws.t.chunks.missing))
 	})
+
+	t.Run("an expired request waits for the newest outstanding request to expire before it is reaped", func(t *testing.T) {
+		ws := newTestWriterState(t)
+		ws.t.chunks.fill(ws.t.chunks.missing, uint64(ws.t.chunks.cmaximum))
+
+		reqs, err := ws.t.chunks.Pop(int(ws.t.chunks.cmaximum), ws.t.chunks.missing.Clone())
+		require.NoError(t, err)
+		require.Greater(t, len(reqs), 1, "need at least 2 requests to exercise a mixed sweep")
+
+		ws.mutate(func(ws *writerstate) {
+			for _, r := range reqs {
+				ws.requests[r.Digest] = r
+				ws.requested.AddInt(ws.t.chunks.requestCID(r))
+			}
+		})
+
+		ws.t.chunks.gracePeriod = time.Hour
+
+		// nothing has expired yet, the sweep schedules the next one for after the newest request's deadline.
+		var reaped int
+		ws.mutate(func(ws *writerstate) { reaped = ws.reapExpiredRequestsLocked() })
+		require.Zero(t, reaped)
+
+		// time passes, the first request is now well past its grace period.
+		expired := reqs[0]
+		ws.mutate(func(ws *writerstate) {
+			r := ws.requests[expired.Digest]
+			r.Reserved = time.Now().Add(-2 * time.Hour)
+			ws.requests[expired.Digest] = r
+		})
+
+		ws.mutate(func(ws *writerstate) { reaped = ws.reapExpiredRequestsLocked() })
+
+		require.Zero(t, reaped, "the sweep is gated on the newest request's deadline, the expired request is released late")
+		require.Contains(t, ws.requests, expired.Digest)
+	})
 }
