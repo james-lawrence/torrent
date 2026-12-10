@@ -853,15 +853,47 @@ func rcoptCompletedBitmap(c *chunks) *roaring.Bitmap {
 // (writerstate.requested's unconditional AndNot), so this only ever lets a
 // *different* connection claim it.
 func rcoptRequestPool(c *chunks) *roaring.Bitmap {
-	if c.pieces == 0 {
-		return c.missing
-	}
-
-	if float64(c.pieces-c.completed.GetCardinality())/float64(c.pieces) > c.endgame {
+	if !rcoptEndgame(c) {
 		return c.missing
 	}
 
 	return roaring.Or(c.missing, c.inflight)
+}
+
+// rcoptEndgame is true once few enough pieces remain that outstanding chunks are offered to
+// other connections.
+func rcoptEndgame(c *chunks) bool {
+	if c.pieces == 0 {
+		return false
+	}
+
+	return float64(c.pieces-c.completed.GetCardinality())/float64(c.pieces) <= c.endgame
+}
+
+// rcoptFullfilled returns the requests for the outstanding chunks (a connection's requested bitmap)
+// that have since been received, awaiting verification or part of a completed piece. for use with chunks.Read.
+func rcoptFullfilled(requested *roaring.Bitmap) ChunkOp[[]request] {
+	return func(c *chunks) (done []request) {
+		overlap := roaring.And(requested, c.unverified)
+		requested.Iterate(func(cid uint32) bool {
+			if c.completed.ContainsInt(c.pindex(int(cid))) {
+				overlap.Add(cid)
+			}
+
+			return true
+		})
+
+		for i := overlap.Iterator(); i.HasNext(); {
+			r, err := c.request(int64(i.Next()))
+			if err != nil {
+				continue
+			}
+
+			done = append(done, r)
+		}
+
+		return done
+	}
 }
 
 func DownloadedSnapshotSave(c *chunks) *roaring.Bitmap {

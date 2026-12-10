@@ -240,6 +240,7 @@ func newWriterState(cn *connection) *writerstate {
 		requests:           make(map[uint64]request, cn.cfg.maximumOutstandingRequests),
 		requested:          roaring.New(),
 		bufferLimit:        writebufferscapacity,
+		idletimeout:        cn.cfg.keepAliveTimeout,
 		nextReap:           timex.NegInf(),
 		buffer:             bytes.NewBuffer(make([]byte, 0, writebufferscapacity)),
 		pool: sync.Pool{New: func() any {
@@ -280,6 +281,7 @@ type writerstate struct {
 	*connection
 	bufferLimit         int
 	keepAliveTimeout    time.Duration
+	idletimeout         time.Duration // the writer wakes up at least this often, shortened in endgame. owned by the writer goroutine.
 	nextbitmap          time.Time
 	chokeduntil         time.Time
 	seed                bool
@@ -367,6 +369,30 @@ func (ws *writerstate) clearRequestsLocked(reqs ...request) (ok bool) {
 		ok = true
 	}
 	return ok
+}
+
+// cancelOverlaps cancels our outstanding requests for chunks that have since arrived from another
+// connection. endgame hands the same chunk to several connections, without the cancel the slower
+// peers still send it and the data is wasted. overlaps only happen in endgame, otherwise nothing is fulfilled behind our back and this finds nothing.
+func (ws *writerstate) cancelOverlaps() {
+	if ws.requestsLen() == 0 {
+		return
+	}
+
+	requested := ws.view(func(ws *writerstate) *roaring.Bitmap { return ws.requested.Clone() })
+
+	for _, r := range ws.t.chunks.Read(rcoptFullfilled(requested)) {
+		var cleared bool
+		ws.mutate(func(ws *writerstate) { cleared = ws.clearRequestsLocked(r) })
+		if !cleared {
+			continue
+		}
+
+		if _, err := ws.Post(btprotocol.MakeCancelMessage(r.Index, r.Begin, r.Length)); err != nil {
+			ws.cfg.debug().Printf("c(%p) failed to cancel request %s: %v\n", ws.connection, r, err)
+			return
+		}
+	}
 }
 
 // releaseRequestLocked returns the request back to the chunks pool. Caller
@@ -641,6 +667,14 @@ func (t _connWriterClosed) Update(ctx context.Context, _ *cstate.Shared) (r csta
 		return nil
 	}
 
+	// in endgame requests are fulfilled by other connections, wake up more often to cancel them.
+	// endgame is never left once entered, the completed pieces only grow.
+	if ws.idletimeout != ws.cfg.endgameIdleTimeout && ws.t.chunks.Read(rcoptEndgame) {
+		ws.idletimeout = ws.cfg.endgameIdleTimeout
+	}
+
+	ws.cancelOverlaps()
+
 	ws.mutate(func(ws *writerstate) { ws.reapExpiredRequestsLocked() })
 
 	// if we're choked and not allowed to fast track any chunks then there is nothing
@@ -669,7 +703,7 @@ func (t _connWriterClosed) Update(ctx context.Context, _ *cstate.Shared) (r csta
 		}
 
 		return cstate.Warning(
-			ws.Idler.Idle(t.next, 5*time.Second),
+			ws.Idler.Idle(t.next, ws.idletimeout),
 			errorsx.Errorf("c(%p) peer isnt sending chunks in a timely manner requests (%d > %d) last(%s)", ws, ws.requestsLen(), ws.PeerMaxRequests.Load(), time.Since(*ws.lastUsefulChunkReceived.Load())),
 		)
 	}
@@ -1004,7 +1038,8 @@ func connwriteridle(ws *writerstate) cstate.T {
 		langx.Zero(ws.keepaliverequired.Load()),
 		langx.Zero(ws.refreshrequestable.Load()),
 	}
-	mind := time.Until(timex.Min(ts...))
+
+	mind := min(time.Until(timex.Min(ts...)), ws.idletimeout)
 
 	if mind <= 0 {
 		ws.cfg.debug().Printf("c(%p) seed(%t) skipping idle downloads(%t) %s - %s\n", ws.connection, ws.t.seeding(), !ws.peerChoked(), ws.t.chunks, mind)
