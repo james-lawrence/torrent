@@ -744,8 +744,20 @@ func (cn *connection) ReadOne(ctx context.Context, decoder *pp.Decoder, ws *writ
 	case pp.Choke:
 		ws.mutate(func(ws *writerstate) {
 			ws.PeerChoked = true
+
+			// with the fast extension a choke does not discard the peer's queued requests (BEP 6),
+			// it answers each with the chunk or a reject. releasing them here hands the chunks to other
+			// connections while the choking peer still delivers its copy, which is wasted.
+			// the reject handler and the reaper release whatever the peer never serves.
+			if cn.supported(pp.ExtensionBitFast) {
+				if n := len(ws.requests); n > 0 {
+					cn.cfg.debug().Printf("c(%p) seed(%t) peer choked us, keeping %d outstanding requests for the peer to serve or reject\n", cn, cn.t.seeding(), n)
+				}
+				return
+			}
+
 			if n := len(ws.requests); n > 0 {
-				cn.cfg.debug().Printf("c(%p) seed(%t) peer choked us, releasing %d outstanding requests fast(%t)\n", cn, cn.t.seeding(), n, cn.supported(pp.ExtensionBitFast))
+				cn.cfg.debug().Printf("c(%p) seed(%t) peer choked us, releasing %d outstanding requests\n", cn, cn.t.seeding(), n)
 			}
 			ws.deleteAllRequestsLocked()
 		})

@@ -49,12 +49,51 @@ func TestReceiveChunkAfterRelease(t *testing.T) {
 		require.Zero(t, cn.stats.ChunksReadUseful.Int64())
 	})
 
-	t.Run("requests released by a choke are wasted when the fast peer delivers them anyway", func(t *testing.T) {
+	t.Run("a choke keeps the requests of a fast peer, which serves or rejects each", func(t *testing.T) {
 		ws := newTestWriterState(t)
 		cn := ws.connection
 		// with the fast extension a choke does not discard the peer's queued requests (BEP 6), it has to
-		// reject each one it will not serve.
+		// serve or reject each one.
 		cn.PeerExtensionBytes.SetBit(pp.ExtensionBitFast)
+
+		ws.t.chunks.fill(ws.t.chunks.missing, uint64(ws.t.chunks.cmaximum))
+
+		reqs := ws.t.chunks.Write(wcoptPop(2, wcoptPopRatio(1, ws.t.chunks.missing.Clone())))
+		require.Len(t, reqs, 2)
+		served, rejected := reqs[0], reqs[1]
+
+		ws.mutate(func(ws *writerstate) {
+			for _, r := range reqs {
+				ws.requests[r.Digest] = r
+				ws.requested.AddInt(ws.t.chunks.requestCID(r))
+			}
+		})
+
+		d := pp.NewDecoder(bytes.NewReader(pp.Message{Type: pp.Choke}.MustMarshalBinary()), cn.t.chunks.pool)
+		msg, err := cn.ReadOne(t.Context(), d, ws)
+		require.NoError(t, err)
+		require.Equal(t, pp.Choke, msg.Type)
+
+		require.Equal(t, 2, ws.requestsLen(), "the requests stay outstanding, the peer answers each of them")
+		require.True(t, ws.t.chunks.inflight.ContainsInt(ws.t.chunks.requestCID(served)), "the chunks stay with this connection, nobody else requests them")
+		require.False(t, ws.t.chunks.missing.ContainsInt(ws.t.chunks.requestCID(served)))
+
+		// the peer serves one request, the delivery is useful because nobody else has it.
+		require.NoError(t, cn.receiveChunk(&pp.Message{Type: pp.Piece, Index: served.Index, Begin: served.Begin, Piece: make([]byte, served.Length)}, ws))
+		require.EqualValues(t, 1, cn.stats.ChunksReadUseful.Int64())
+		require.Zero(t, cn.stats.ChunksReadWasted.Int64())
+
+		// and rejects the other, which hands the chunk back to the pool.
+		d = pp.NewDecoder(bytes.NewReader(pp.Message{Type: pp.Reject, Index: rejected.Index, Begin: rejected.Begin, Length: rejected.Length}.MustMarshalBinary()), cn.t.chunks.pool)
+		_, err = cn.ReadOne(t.Context(), d, ws)
+		require.NoError(t, err)
+		require.Zero(t, ws.requestsLen())
+		require.True(t, ws.t.chunks.missing.ContainsInt(ws.t.chunks.requestCID(rejected)))
+	})
+
+	t.Run("requests released by a choke are wasted when a peer without the fast extension delivers them anyway", func(t *testing.T) {
+		ws := newTestWriterState(t)
+		cn := ws.connection
 
 		ws.t.chunks.fill(ws.t.chunks.missing, uint64(ws.t.chunks.cmaximum))
 
@@ -73,7 +112,7 @@ func TestReceiveChunkAfterRelease(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, pp.Choke, msg.Type)
 
-		require.Zero(t, ws.requestsLen(), "a choke releases every outstanding request, even for fast peers")
+		require.Zero(t, ws.requestsLen(), "a choke discards the requests of a peer without the fast extension")
 		require.True(t, ws.t.chunks.missing.ContainsInt(cidx), "the released chunk is back in the pool")
 
 		// another connection claims the chunk and delivers it.
