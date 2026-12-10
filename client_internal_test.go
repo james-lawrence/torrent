@@ -14,7 +14,6 @@ import (
 
 	"github.com/james-lawrence/torrent/btprotocol"
 	"github.com/james-lawrence/torrent/connections"
-	"github.com/james-lawrence/torrent/dht"
 	"github.com/james-lawrence/torrent/internal/errorsx"
 	"github.com/james-lawrence/torrent/internal/netx"
 	"github.com/james-lawrence/torrent/internal/testutil"
@@ -41,13 +40,18 @@ func TestingConfig(t testing.TB, dir string, options ...ClientConfigOption) *Cli
 	)
 }
 
-func Autosocket(t *testing.T) Binder {
+// TestingClient creates an unbound client from TestingConfig, closed when the test completes.
+func TestingClient(t testing.TB, options ...ClientConfigOption) *Client {
+	cl, err := NewClient(TestingConfig(t, t.TempDir(), options...))
+	require.NoError(t, err)
+	t.Cleanup(func() { cl.Close() })
+	return cl
+}
+
+func Autosocket(t *testing.T) Gateway {
 	var (
 		bindings []sockets.Socket
 	)
-	_dht, err := dht.NewServer(32)
-	require.NoError(t, err)
-
 	// the tcp port matches the randomly assigned udp port, which may already be
 	// in use by tcp elsewhere on the machine. retry with a new udp port when that happens.
 	for attempt := 0; ; attempt++ {
@@ -71,9 +75,7 @@ func Autosocket(t *testing.T) Binder {
 		break
 	}
 
-	return NewSocketsBind(bindings...).Options(
-		BinderOptionDHT(_dht),
-	)
+	return NewGateway(NewSocketsBind(bindings...))
 }
 
 func totalConns(tts []Torrent) (ret int) {
@@ -154,7 +156,7 @@ type TestDownloadCancelParams struct {
 	Cancel                 bool
 }
 
-func DownloadCancelTest(t *testing.T, sb Binder, lb Binder, ps TestDownloadCancelParams) {
+func DownloadCancelTest(t *testing.T, sb Gateway, lb Gateway, ps TestDownloadCancelParams) {
 	ctx, _done := testx.Context(t)
 	defer _done()
 
@@ -215,7 +217,7 @@ func TestPeerInvalidHave(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, _added)
 	defer cl.Stop(ts)
-	cn := newConnection(cl.config, nil, true, netip.AddrPort{}, &cl.config.extensionbits, cl.LocalPort16(), cl.dht.DynamicAddrPort())
+	cn := newConnection(cl.config, nil, true, netip.AddrPort{}, &cl.config.extensionbits, cl.LocalPort16(), cl.config.dht.DynamicAddrPort())
 	cn.t = tt.(*torrent)
 	assert.NoError(t, cn.peerSentHave(0))
 	assert.Error(t, cn.peerSentHave(1))
@@ -295,7 +297,7 @@ func TestAddMetainfoWithNodes(t *testing.T) {
 	require.NoError(t, err)
 	defer cl.Close()
 	sum := func() (ret int64) {
-		return cl.dht.Stats().OutboundQueriesAttempted
+		return cl.config.dht.Stats().OutboundQueriesAttempted
 	}
 	assert.EqualValues(t, 0, sum())
 	ts, err := NewFromMetaInfoFile("metainfo/testdata/issue_65a.torrent")

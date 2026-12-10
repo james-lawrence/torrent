@@ -1438,7 +1438,7 @@ func TestClientStart(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, cstore.Write(stored))
 
-		c := torrenttestx.Client(t, autobind.NewLoopback(autobind.EnableDHT(torrenttestx.QuickDHT(t))), cstore, storage.NewFile(cdir))
+		c := torrenttestx.Client(t, autobind.NewLoopback(), cstore, storage.NewFile(cdir))
 		defer c.Close()
 
 		// trackers are in priority order, deliberately not sorted.
@@ -1486,7 +1486,7 @@ func TestClientStart(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, lstore.Write(lmd))
 
-		lclient := torrenttestx.Client(t, autobind.NewLoopback(autobind.EnableDHT(torrenttestx.QuickDHT(t))), lstore, storage.NewFile(ldir))
+		lclient := torrenttestx.Client(t, autobind.NewLoopback(), lstore, storage.NewFile(ldir))
 		defer lclient.Close()
 
 		// the seeder connects to the leecher, the leecher loads the torrent to answer the handshake.

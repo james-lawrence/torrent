@@ -130,7 +130,7 @@ func TuneReadPeerID(id *int160.T) Tuner {
 	return func(t *torrent) error {
 		t.rLock()
 		defer t.rUnlock()
-		*id = t.cln.dht.ID(t.cln.dht.DynamicAddrPort())
+		*id = t.cln.config.dht.ID(t.cln.config.dht.DynamicAddrPort())
 		return nil
 	}
 }
@@ -207,7 +207,7 @@ func TuneReadPeers(peers *[]Peer) Tuner {
 func TuneClientPeer(cl *Client) Tuner {
 	return func(t *torrent) error {
 		ps := []Peer{}
-		id := cl.dht.ID(cl.dht.DynamicAddrPort())
+		id := cl.config.dht.ID(cl.config.dht.DynamicAddrPort())
 
 		for _, la := range cl.ListenAddrs() {
 			addrport := errorsx.Must(netx.AddrPort(la))
@@ -1736,7 +1736,7 @@ func (t *torrent) wantConns() bool {
 // Start the process of connecting to the given peer for the given torrent if
 // appropriate.
 func (t *torrent) initiateConn(ctx context.Context, peer Peer) {
-	if t.cln.dht.ID(peer.AddrPort).Cmp(peer.ID) == 0 {
+	if t.cln.config.dht.ID(peer.AddrPort).Cmp(peer.ID) == 0 {
 		t.cln.config.debug().Println("skipping connection to self based on peer id")
 		return
 	}
@@ -1869,12 +1869,12 @@ func (t *torrent) String() string {
 }
 
 func (t *torrent) ping(addr net.UDPAddr) {
-	if !t.cln.dht.Available() {
+	if !t.cln.config.dht.Available() {
 		return
 	}
 
 	go func() {
-		ret := dht.Ping3S(context.Background(), t.cln.dht, addr.AddrPort(), t.cln.dht.ID(addr.AddrPort()))
+		ret := dht.Ping3S(context.Background(), t.cln.config.dht, addr.AddrPort(), t.cln.config.dht.ID(addr.AddrPort()))
 		if errorsx.Ignore(ret.Err, context.DeadlineExceeded) != nil {
 			t.cln.config.debug().Println("failed to ping address", ret.Err)
 		}

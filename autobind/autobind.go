@@ -12,7 +12,6 @@ import (
 	"sync/atomic"
 
 	"github.com/james-lawrence/torrent"
-	"github.com/james-lawrence/torrent/dht"
 	"github.com/james-lawrence/torrent/internal/errorsx"
 	"github.com/james-lawrence/torrent/internal/langx"
 	"github.com/james-lawrence/torrent/internal/netx"
@@ -48,14 +47,6 @@ func DisableIPv6(a *Autobind) {
 	a.DisableIPv6 = true
 }
 
-// EnableDHT serves the dht server on the packet sockets, replacing the socketless
-// dht server clients start with.
-func EnableDHT(d *dht.Server) Option {
-	return func(a *Autobind) {
-		a.dht = d
-	}
-}
-
 // Autobind manages automatically binding a client to available networks.
 type Autobind struct {
 	// The address to listen for new uTP and TCP bittorrent protocol
@@ -67,7 +58,6 @@ type Autobind struct {
 	DisableIPv6 bool
 	DisableTCP  bool
 	DisableUTP  bool
-	dht         *dht.Server
 }
 
 // New used to automatically listen to available networks
@@ -146,33 +136,32 @@ func Local(network string, port uint16) (s0 sockets.PacketSocket, s1 net.Listene
 	return s0, s1, nil
 }
 
-// Bind the client to available networks. consumes the result of NewClient.
-func (t Autobind) Bind(cl *torrent.Client, err error) (*torrent.Client, error) {
+// Gateway listens on the available networks and returns a gateway for binding the dht
+// and client to them individually.
+func (t Autobind) Gateway() (_ torrent.Gateway, err error) {
 	var (
 		sockets []sockets.Socket
 	)
 
+	if sockets, err = listenAll(t.listenNetworks(), t.ListenHost, t.ListenPort); err != nil {
+		return torrent.Gateway{}, err
+	}
+
+	return torrent.NewGateway(torrent.NewSocketsBind(sockets...)), nil
+}
+
+// Bind the client to available networks. consumes the result of NewClient.
+func (t Autobind) Bind(cl *torrent.Client, err error) (*torrent.Client, error) {
 	if err != nil {
 		return nil, err
 	}
 
-	if sockets, err = listenAll(t.listenNetworks(), t.ListenHost, t.ListenPort); err != nil {
+	gw, err := t.Gateway()
+	if err != nil {
 		return nil, err
 	}
 
-	// the dht goes first, the client identifies itself with it as soon as it accepts connections.
-	cl.BindDHT(t.dht)
-
-	for _, s := range sockets {
-		n := parseNetworkString(s.Addr().Network())
-		if t.peerNetworkEnabled(n) {
-			if err = cl.Bind(s); err != nil {
-				return nil, err
-			}
-		}
-	}
-
-	return cl, nil
+	return gw.Bind(cl, nil)
 }
 
 func (t Autobind) Close() error {
@@ -201,26 +190,10 @@ func (t Autobind) listenOnNetwork(n network) (b bool) {
 		return false
 	}
 
-	if n.UDP && t.DisableUTP && t.dht != nil {
+	if n.UDP && t.DisableUTP {
 		return false
 	}
 
-	return true
-}
-
-func (t Autobind) peerNetworkEnabled(n network) bool {
-	if t.DisableUTP && n.UDP {
-		return false
-	}
-	if t.DisableTCP && n.TCP {
-		return false
-	}
-	if t.DisableIPv6 && n.Ipv6 {
-		return false
-	}
-	if t.DisableIPv4 && n.Ipv4 {
-		return false
-	}
 	return true
 }
 

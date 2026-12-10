@@ -49,22 +49,17 @@ func bindMatchingTCP(t *testing.T) (utpx.Socket, net.Listener) {
 	}
 }
 
-func Autosocket(t *testing.T) torrent.Binder {
+func Autosocket(t *testing.T) torrent.Gateway {
 	var (
 		bindings []sockets.Socket
 	)
-	_dht, err := dht.NewServer(32)
-	require.NoError(t, err)
-
 	u, l := bindMatchingTCP(t)
 	bindings = append(bindings, sockets.New(u, u))
 	if l != nil {
 		bindings = append(bindings, sockets.New(l, &net.Dialer{}))
 	}
 
-	return torrent.NewSocketsBind(bindings...).Options(
-		torrent.BinderOptionDHT(_dht),
-	)
+	return torrent.NewGateway(torrent.NewSocketsBind(bindings...))
 }
 
 func QuickDHT(t testing.TB, options ...dht.Option) *dht.Server {
@@ -78,14 +73,12 @@ func QuickDHT(t testing.TB, options ...dht.Option) *dht.Server {
 
 func QuickClient(t testing.TB, options ...torrent.ClientConfigOption) *torrent.Client {
 	cdir := t.TempDir()
-	return Client(t, autobind.NewLoopback(
-		autobind.EnableDHT(QuickDHT(t)), // dht should be optional, but refactor made it not for now default to a basic one
-	), torrent.NewMetadataCache(cdir), storage.NewFile(cdir), options...)
+	return Client(t, autobind.NewLoopback(), torrent.NewMetadataCache(cdir), storage.NewFile(cdir), options...)
 }
 
 func QuickClientWithDHT(t testing.TB, dhts *dht.Server, options ...torrent.ClientConfigOption) *torrent.Client {
 	cdir := t.TempDir()
-	return Client(t, autobind.NewLoopback(autobind.EnableDHT(dhts)), torrent.NewMetadataCache(cdir), storage.NewFile(cdir), options...)
+	return ClientWithDHT(t, dhts, autobind.NewLoopback(), torrent.NewMetadataCache(cdir), storage.NewFile(cdir), options...)
 }
 
 func QuickClientBinder(t testing.TB, binder autobind.Autobind, options ...torrent.ClientConfigOption) *torrent.Client {
@@ -93,16 +86,28 @@ func QuickClientBinder(t testing.TB, binder autobind.Autobind, options ...torren
 	return Client(t, binder, torrent.NewMetadataCache(cdir), storage.NewFile(cdir), options...)
 }
 
+// Client binds a new client, and a default dht server, to the sockets of the binder.
 func Client(t testing.TB, binder autobind.Autobind, mdcache torrent.MetadataStore, scache storage.ClientImpl, options ...torrent.ClientConfigOption) *torrent.Client {
+	d := QuickDHT(t)
+	t.Cleanup(func() { d.Close() })
+	return ClientWithDHT(t, d, binder, mdcache, scache, options...)
+}
+
+// ClientWithDHT binds a new client and the given dht server to the sockets of the binder.
+func ClientWithDHT(t testing.TB, d *dht.Server, binder autobind.Autobind, mdcache torrent.MetadataStore, scache storage.ClientImpl, options ...torrent.ClientConfigOption) *torrent.Client {
 	cdir := t.TempDir()
 
-	return testx.Must(binder.Bind(
+	gateway := testx.Must(binder.Gateway())(t)
+	testx.Must(gateway.Bind(d, nil))(t)
+
+	return testx.Must(gateway.Bind(
 		torrent.NewClient(
 			torrent.NewDefaultClientConfig(
 				mdcache,
 				scache,
 				torrent.ClientConfigCacheDirectory(cdir),
 				torrent.ClientConfigSeed(true),
+				torrent.ClientConfigDHT(d),
 				// torrent.ClientConfigInfoLogger(log.New(log.Writer(), "[torrent] ", log.Flags())),
 				// torrent.ClientConfigDebugLogger(log.New(log.Writer(), "[torrent] ", log.Flags())),
 				torrent.ClientConfigCompose(options...),

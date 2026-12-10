@@ -20,7 +20,7 @@ func tcpOnlyClient(t *testing.T, dir string) *torrent.Client {
 	l, err := net.Listen("tcp4", "127.0.0.1:0")
 	require.NoError(t, err)
 
-	return testx.Must(torrent.NewSocketsBind(sockets.New(l, &net.Dialer{})).Bind(torrent.NewClient(
+	return testx.Must(torrent.NewGateway(torrent.NewSocketsBind(sockets.New(l, &net.Dialer{}))).Bind(torrent.NewClient(
 		torrent.NewDefaultClientConfig(
 			torrent.NewMetadataCache(dir),
 			storage.NewFile(dir),

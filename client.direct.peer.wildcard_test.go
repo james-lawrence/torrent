@@ -85,10 +85,13 @@ func TestDirectPeerWildcardBindLoopback(t *testing.T) {
 	leechDHT, err := dht.NewServer(32, dht.OptionBootstrapNodesNone)
 	require.NoError(t, err)
 
-	leecher, err := torrent.NewSocketsBind(
+	gateway := torrent.NewGateway(torrent.NewSocketsBind(
 		sockets.New(u, u),
 		sockets.New(l, &net.Dialer{}),
-	).Options(torrent.BinderOptionDHT(leechDHT)).Bind(torrent.NewClient(torrent.TestingConfig(t, t.TempDir())))
+	))
+	_, err = gateway.Bind(leechDHT, nil)
+	require.NoError(t, err)
+	leecher, err := gateway.Bind(torrent.NewClient(torrent.TestingConfig(t, t.TempDir(), torrent.ClientConfigDHT(leechDHT))))
 	require.NoError(t, err)
 	defer leecher.Close()
 

@@ -104,8 +104,13 @@ func TestDHTAnnouncer(t *testing.T) {
 		private.InfoBytes, err = metainfo.Encode(info)
 		require.NoError(t, err)
 
-		cl, err := autobind.NewLoopback(autobind.EnableDHT(torrenttestx.QuickDHT(t))).Bind(
-			torrent.NewClient(torrent.TestingConfig(t, dir)),
+		d := torrenttestx.QuickDHT(t)
+		gw, err := autobind.NewLoopback().Gateway()
+		require.NoError(t, err)
+		_, err = gw.Bind(d, nil)
+		require.NoError(t, err)
+		cl, err := gw.Bind(
+			torrent.NewClient(torrent.TestingConfig(t, dir, torrent.ClientConfigDHT(d))),
 		)
 		require.NoError(t, err)
 		defer cl.Close()
@@ -133,8 +138,13 @@ func TestDHTAnnouncer(t *testing.T) {
 	t.Run("a finished announce is not repeated right away", func(t *testing.T) {
 		dir := t.TempDir()
 
-		cl, err := autobind.NewLoopback(autobind.EnableDHT(torrenttestx.QuickDHT(t))).Bind(
-			torrent.NewClient(torrent.TestingConfig(t, dir)),
+		d := torrenttestx.QuickDHT(t)
+		gw, err := autobind.NewLoopback().Gateway()
+		require.NoError(t, err)
+		_, err = gw.Bind(d, nil)
+		require.NoError(t, err)
+		cl, err := gw.Bind(
+			torrent.NewClient(torrent.TestingConfig(t, dir, torrent.ClientConfigDHT(d))),
 		)
 		require.NoError(t, err)
 		defer cl.Close()

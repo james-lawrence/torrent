@@ -48,8 +48,12 @@ func TestPassiveDHTTracker(t *testing.T) {
 			seeddir := t.TempDir()
 			mi := testutil.GreetingTestTorrent(seeddir)
 
-			seeder, err := autobind.NewLoopback(autobind.EnableDHT(seeddht)).Bind(
-				torrent.NewClient(torrent.TestingConfig(t, seeddir, torrent.ClientConfigSeed(true))),
+			seedgw, err := autobind.NewLoopback().Gateway()
+			require.NoError(t, err)
+			_, err = seedgw.Bind(seeddht, nil)
+			require.NoError(t, err)
+			seeder, err := seedgw.Bind(
+				torrent.NewClient(torrent.TestingConfig(t, seeddir, torrent.ClientConfigSeed(true), torrent.ClientConfigDHT(seeddht))),
 			)
 			require.NoError(t, err)
 			defer seeder.Close()
@@ -81,8 +85,12 @@ func TestPassiveDHTTracker(t *testing.T) {
 			defer tracker.Close()
 
 			leechdir := t.TempDir()
-			leecher, err := autobind.NewLoopback(autobind.EnableDHT(leechdht)).Bind(
-				torrent.NewClient(torrent.TestingConfig(t, leechdir, torrent.ClientConfigSeed(false))),
+			leechgw, err := autobind.NewLoopback().Gateway()
+			require.NoError(t, err)
+			_, err = leechgw.Bind(leechdht, nil)
+			require.NoError(t, err)
+			leecher, err := leechgw.Bind(
+				torrent.NewClient(torrent.TestingConfig(t, leechdir, torrent.ClientConfigSeed(false), torrent.ClientConfigDHT(leechdht))),
 			)
 			require.NoError(t, err)
 			defer leecher.Close()

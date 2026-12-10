@@ -5,28 +5,37 @@ import (
 	"errors"
 	"slices"
 
-	"github.com/james-lawrence/torrent/dht"
 	"github.com/james-lawrence/torrent/internal/errorsx"
-	"github.com/james-lawrence/torrent/internal/langx"
 	"github.com/james-lawrence/torrent/internal/netx"
 	"github.com/james-lawrence/torrent/sockets"
 )
 
-// Binder binds network sockets to the client.
 type Binder interface {
-	// Bind to the given client if err is nil.
-	Bind(cl *Client, err error) (*Client, error)
+	Bind(s sockets.Socket) (err error)
 	Close() error
 }
 
-type BinderOption func(v *binder)
+// Gateway binds network sockets to the client.
+type Bindable interface {
+	Bind(n Binder) error
+	Close() error
+}
 
-// BinderOptionDHT serves the dht server on the packet sockets, replacing the socketless
-// dht server clients start with.
-func BinderOptionDHT(d *dht.Server) BinderOption {
-	return func(v *binder) {
-		v.dht = d
+func NewGateway(b Bindable) Gateway {
+	return Gateway{Bindable: b}
+}
+
+type Gateway struct {
+	Bindable
+}
+
+// Bind to the given client if err is nil.
+func (t Gateway) Bind[T Binder](b T, err error) (_zero T, _ error) {
+	if err != nil {
+		return _zero, err
 	}
+
+	return b, t.Bindable.Bind(b)
 }
 
 // NewSocketsBind binds a set of sockets to the client.
@@ -36,12 +45,7 @@ func NewSocketsBind(s ...sockets.Socket) binder {
 }
 
 type binder struct {
-	dht     *dht.Server
 	sockets []sockets.Socket
-}
-
-func (t binder) Options(opts ...BinderOption) binder {
-	return langx.Clone(t, opts...)
 }
 
 func cmpSockets(a, b sockets.Socket) int {
@@ -51,29 +55,28 @@ func cmpSockets(a, b sockets.Socket) int {
 }
 
 // Bind the client to available networks. consumes the result of NewClient.
-func (t binder) Bind(cl *Client, err error) (*Client, error) {
-	if err != nil {
-		return nil, err
-	}
+func (t binder) Bind(cl Binder) (err error) {
+	defer func() {
+		if err == nil {
+			return
+		}
+
+		errorsx.Log(cl.Close())
+	}()
 
 	slices.SortStableFunc(t.sockets, cmpSockets)
 
 	if len(t.sockets) == 0 {
-		cl.Close()
-		return nil, errorsx.Errorf("at least one socket is required")
+		return errorsx.Errorf("at least one socket is required")
 	}
-
-	// the dht goes first, the client identifies itself with it as soon as it accepts connections.
-	cl.BindDHT(t.dht)
 
 	for _, s := range t.sockets {
 		if err = cl.Bind(s); err != nil {
-			cl.Close()
-			return nil, err
+			return err
 		}
 	}
 
-	return cl, nil
+	return nil
 }
 
 func (t binder) Close() (err error) {

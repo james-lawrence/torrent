@@ -52,7 +52,7 @@ func TestTorrentSeedFromDisk(t *testing.T) {
 
 		sclient := torrenttestx.Client(
 			t,
-			autobind.NewLoopback(autobind.EnableDHT(torrenttestx.QuickDHT(t))),
+			autobind.NewLoopback(),
 			mdstore,
 			storage.NewFile(sdir),
 			torrent.ClientConfigIdleTimeout(idletimeout),
@@ -152,7 +152,7 @@ func TestTorrentSeedFromDisk(t *testing.T) {
 
 		sclient := torrenttestx.Client(
 			t,
-			autobind.NewLoopback(autobind.EnableDHT(torrenttestx.QuickDHT(t))),
+			autobind.NewLoopback(),
 			mdstore,
 			storage.NewFile(sdir),
 			torrent.ClientConfigIdleTimeout(idletimeout),
@@ -246,7 +246,7 @@ func TestTorrentSeedFromDisk(t *testing.T) {
 
 		sclient := torrenttestx.Client(
 			t,
-			autobind.NewLoopback(autobind.EnableDHT(torrenttestx.QuickDHT(t))),
+			autobind.NewLoopback(),
 			mdstore,
 			storage.NewFile(sdir),
 			torrent.ClientConfigIdleTimeout(idletimeout),
@@ -380,7 +380,7 @@ func TestTorrentSeedFromDisk(t *testing.T) {
 
 		sclient := torrenttestx.Client(
 			t,
-			autobind.NewLoopback(autobind.EnableDHT(torrenttestx.QuickDHT(t))),
+			autobind.NewLoopback(),
 			mdstore,
 			storage.NewFile(sdir),
 		)
@@ -390,7 +390,7 @@ func TestTorrentSeedFromDisk(t *testing.T) {
 		cachedir := t.TempDir()
 		tclient := torrenttestx.Client(
 			t,
-			autobind.NewLoopback(autobind.EnableDHT(torrenttestx.QuickDHT(t))),
+			autobind.NewLoopback(),
 			torrent.NewMetadataCache(t.TempDir()),
 			storage.NewFile(t.TempDir()),
 			torrent.ClientConfigCacheDirectory(cachedir),
@@ -504,7 +504,7 @@ func TestTorrentSeedFromDisk(t *testing.T) {
 
 		sclient := torrenttestx.Client(
 			t,
-			autobind.NewLoopback(autobind.EnableDHT(torrenttestx.QuickDHT(t))),
+			autobind.NewLoopback(),
 			mdstore,
 			storage.NewFile(sdir),
 		)
@@ -512,7 +512,7 @@ func TestTorrentSeedFromDisk(t *testing.T) {
 
 		tclient := torrenttestx.Client(
 			t,
-			autobind.NewLoopback(autobind.EnableDHT(torrenttestx.QuickDHT(t))),
+			autobind.NewLoopback(),
 			torrent.NewMetadataCache(t.TempDir()),
 			storage.NewFile(t.TempDir()),
 			torrent.ClientConfigCacheDirectory(t.TempDir()),

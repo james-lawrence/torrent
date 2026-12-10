@@ -55,7 +55,7 @@ func Example_customNetworkProtocols() {
 	defer l.Close()
 
 	s := sockets.New(l, &net.Dialer{LocalAddr: l.Addr()})
-	c, _ := torrent.NewSocketsBind(s).Bind(torrent.NewClient(torrent.NewDefaultClientConfig(
+	c, _ := torrent.NewGateway(torrent.NewSocketsBind(s)).Bind(torrent.NewClient(torrent.NewDefaultClientConfig(
 		torrent.NewMetadataCache(os.TempDir()),
 		storage.NewFile(os.TempDir()),
 		// torrent.ClientConfigBootstrapGlobal,

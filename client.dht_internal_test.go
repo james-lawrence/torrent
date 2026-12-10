@@ -8,55 +8,43 @@ import (
 	"github.com/james-lawrence/torrent/dht/int160"
 	"github.com/james-lawrence/torrent/internal/utpx"
 	"github.com/james-lawrence/torrent/sockets"
-	"github.com/james-lawrence/torrent/storage"
 	"github.com/stretchr/testify/require"
 )
 
-func newTestClient(t *testing.T, options ...ClientConfigOption) *Client {
-	dir := t.TempDir()
-	cl, err := NewClient(NewDefaultClientConfig(NewMetadataCache(dir), storage.NewFile(dir), append(options, ClientConfigCacheDirectory(t.TempDir()))...))
-	require.NoError(t, err)
-	t.Cleanup(func() { cl.Close() })
-	return cl
-}
-
 func TestClientAlwaysHasDHTIdentity(t *testing.T) {
-	cl := newTestClient(t)
+	cl := TestingClient(t)
 
-	require.NotNil(t, cl.dht)
-	require.False(t, cl.dht.Available())
+	require.NotNil(t, cl.config.dht)
+	require.False(t, cl.config.dht.Available())
 
 	// the client must be able to tell peers apart from itself.
-	require.NotEqual(t, int160.Zero(), cl.dht.ID(netip.MustParseAddrPort("127.0.0.1:2000")))
+	require.NotEqual(t, int160.Zero(), cl.config.dht.ID(netip.MustParseAddrPort("127.0.0.1:2000")))
 }
 
-func TestBindDHTReplaces(t *testing.T) {
-	cl := newTestClient(t)
-	placeholder := cl.dht
-
+func TestClientConfigDHT(t *testing.T) {
 	id := int160.Random()
-	real, err := dht.NewServer(32, dht.OptionNodeID(id))
+	d, err := dht.NewServer(32, dht.OptionNodeID(id))
 	require.NoError(t, err)
-	defer real.Close()
+	defer d.Close()
 
-	cl.BindDHT(real)
-	require.Same(t, real, cl.dht)
-	require.NotSame(t, placeholder, cl.dht)
-	require.Equal(t, id, cl.dht.ID(netip.MustParseAddrPort("127.0.0.1:2000")))
+	cl := TestingClient(t, ClientConfigDHT(d))
+	require.Same(t, d, cl.config.dht)
+	require.Equal(t, id, cl.config.dht.ID(netip.MustParseAddrPort("127.0.0.1:2000")))
 
-	// nil is ignored.
-	cl.BindDHT(nil)
-	require.Same(t, real, cl.dht)
+	// nil keeps the socketless default.
+	cl = TestingClient(t, ClientConfigDHT(nil))
+	require.NotNil(t, cl.config.dht)
+	require.NotSame(t, d, cl.config.dht)
 }
 
 func TestBindServesPacketSockets(t *testing.T) {
-	cl := newTestClient(t)
+	cl := TestingClient(t)
 
 	u, err := utpx.New("udp4", "localhost:")
 	require.NoError(t, err)
 	defer u.Close()
 
-	require.False(t, cl.dht.Available())
+	require.False(t, cl.config.dht.Available())
 	require.NoError(t, cl.Bind(sockets.New(u, u)))
-	require.True(t, cl.dht.Available())
+	require.True(t, cl.config.dht.Available())
 }

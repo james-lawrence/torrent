@@ -89,7 +89,7 @@ func TestPeerPoolDefaultNeverDiscards(t *testing.T) {
 func TestTunePeersPeriodicStopsWhenTheTorrentCloses(t *testing.T) {
 	var calls atomic.Int64
 
-	cl := newTestClient(t)
+	cl := TestingClient(t)
 	md, err := NewFromMagnet("magnet:?xt=urn:btih:ZOCMZQIPFFW7OLLMIC5HUB6BPCSDEOQU")
 	require.NoError(t, err)
 
@@ -113,7 +113,7 @@ func TestTunePeersPeriodicStopsWhenTheTorrentCloses(t *testing.T) {
 func TestTunePeersPeriodicStopsWhenCancelled(t *testing.T) {
 	var calls atomic.Int64
 
-	cl := newTestClient(t)
+	cl := TestingClient(t)
 	md, err := NewFromMagnet("magnet:?xt=urn:btih:ZOCMZQIPFFW7OLLMIC5HUB6BPCSDEOQU")
 	require.NoError(t, err)
 

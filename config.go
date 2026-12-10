@@ -11,9 +11,12 @@ import (
 
 	pp "github.com/james-lawrence/torrent/btprotocol"
 	"github.com/james-lawrence/torrent/connections"
+	"github.com/james-lawrence/torrent/dht"
 	"github.com/james-lawrence/torrent/dht/int160"
 	"github.com/james-lawrence/torrent/dht/krpc"
 	"github.com/james-lawrence/torrent/internal/bytesx"
+	"github.com/james-lawrence/torrent/internal/errorsx"
+	"github.com/james-lawrence/torrent/internal/langx"
 	"github.com/james-lawrence/torrent/internal/netx"
 	"github.com/james-lawrence/torrent/internal/userx"
 	"github.com/james-lawrence/torrent/storage"
@@ -32,6 +35,7 @@ type ClientConfig struct {
 	defaultCacheDirectory string
 	defaultStorage        storage.ClientImpl
 	defaultMetadata       MetadataStore
+	dht                   *dht.Server
 	extensionbits         pp.ExtensionBits // Our BitTorrent protocol extension bytes, sent in the BT handshakes.
 
 	UpnpID string
@@ -141,8 +145,8 @@ func (cfg *ClientConfig) Storage() storage.ClientImpl {
 func (cfg *ClientConfig) AnnounceRequest(s *Client) tracker.Announce {
 	return tracker.Announce{
 		UserAgent: cfg.HTTPUserAgent,
-		ClientIp4: krpc.NewNodeAddrFromAddrPort(s.dht.DynamicAddrPort()),
-		ClientIp6: krpc.NewNodeAddrFromAddrPort(s.dht.DynamicAddrPort()),
+		ClientIp4: krpc.NewNodeAddrFromAddrPort(cfg.dht.DynamicAddrPort()),
+		ClientIp6: krpc.NewNodeAddrFromAddrPort(cfg.dht.DynamicAddrPort()),
 		Dialer:    cfg.dialer,
 	}
 }
@@ -305,6 +309,23 @@ func ClientConfigMaxOutstandingRequests(n int) ClientConfigOption {
 	}
 }
 
+// ClientConfigDHT specify the dht server the client uses to identify itself and discover peers.
+// the dht is bound to sockets separately (see Gateway.Bind). nil is ignored, clients default to
+// a socketless dht server.
+func ClientConfigDHT(d *dht.Server) ClientConfigOption {
+	return func(cc *ClientConfig) {
+		cc.dht = d
+	}
+}
+
+// OptionDefaultDHT gives the client a socketless dht server if it doesn't have one. use
+// ClientConfigDHT to provide a server.
+func OptionDefaultDHT(cc *ClientConfig) {
+	if cc.dht == nil {
+		cc.dht = errorsx.Must(dht.NewServer(32))
+	}
+}
+
 func ClientConfigCacheDirectory(s string) ClientConfigOption {
 	return func(cc *ClientConfig) {
 		cc.defaultCacheDirectory = s
@@ -396,7 +417,7 @@ func ClientConfigHandshakeTimeout(d time.Duration) ClientConfigOption {
 
 // NewDefaultClientConfig default client configuration.
 func NewDefaultClientConfig(mdstore MetadataStore, store storage.ClientImpl, options ...ClientConfigOption) *ClientConfig {
-	cc := &ClientConfig{
+	return new(langx.Clone(ClientConfig{
 		defaultCacheDirectory:          userx.DefaultCacheDirectory("torrents"),
 		defaultMetadata:                mdstore,
 		defaultStorage:                 store,
@@ -438,13 +459,7 @@ func NewDefaultClientConfig(mdstore MetadataStore, store storage.ClientImpl, opt
 			pp.ExtensionNameMetadata: {ID: pp.MetadataExtendedID, Private: true},
 			pp.ExtensionNamePex:      {ID: pp.PEXExtendedID},
 		},
-	}
-
-	for _, opt := range options {
-		opt(cc)
-	}
-
-	return cc
+	}, langx.Compose(options...), OptionDefaultDHT))
 }
 
 // HeaderObfuscationPolicy ...
