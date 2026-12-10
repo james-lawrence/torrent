@@ -1331,6 +1331,11 @@ func (t *torrent) openNewConns() {
 	// log.Println("opening new connections initiated", t.md.ID)
 	// defer log.Println("opening new connections completed", t.md.ID)
 
+	// dialing uses up the pool of peers, when it runs low the dht announcer has to find more. it is only
+	// woken when the torrent is added and when its info arrives otherwise, so a torrent that lost its
+	// peers later on waited out the whole announce interval. the announcer rate limits itself.
+	defer t.updateWantPeersEvent()
+
 	for {
 		if !t.wantConns() {
 			t.cln.config.debug().Println("openNewConns: connections not wanted")
