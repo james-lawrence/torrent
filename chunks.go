@@ -94,29 +94,63 @@ func wcoptEndgame(fraction float64) chunkopt {
 	}
 }
 
-// popfn selects requests for wcoptPop. n is the total wanted, dst is the part of the
-// result not yet filled, the selector fills it from the start and returns how many it filled.
-// chunk state is unchanged, see wcoptPop.
-type popfn func(c *chunks, n int, dst []request) int
+// popfn selects requests for wcoptPop. pool is the chunks that may be requested, n is the total wanted,
+// dst is the part of the result not yet filled, the selector fills it from the start and returns how many
+// it filled. chunk state is unchanged, see wcoptPop.
+type popfn func(c *chunks, pool bitmapx.Source, n int, dst []request) int
 
 // wcoptPopRatio fills dst with up to ratio (0.0-1.0) of n, rounded up, from the chunks of b
 // that are in the request pool.
 func wcoptPopRatio(ratio float64, b *roaring.Bitmap) popfn {
-	return func(c *chunks, n int, dst []request) int {
+	return wcoptPopRemainder(ratio, b, nil)
+}
+
+// wcoptPopPriority is wcoptPopRatio limited to the chunks that are also in priority.
+// the bitmaps are intersected while iterating instead of being combined, which would
+// build a bitmap the size of b on every call.
+func wcoptPopPriority(ratio float64, b *roaring.Bitmap, priority *roaring.Bitmap) popfn {
+	return func(c *chunks, pool bitmapx.Source, n int, dst []request) int {
 		room := min(len(dst), int(math.Ceil(float64(n)*ratio)))
 		if room <= 0 {
 			return 0
 		}
 
 		// an empty pool is not an error here, the caller decides what no requests means.
-		it := roaring.And(b, rcoptRequestPool(c)).Iterator()
+		it := bitmapx.Intersect(priority, b, pool)
+
 		filled := 0
-		for ; filled < room && it.HasNext(); filled++ {
+		for filled < room && it.HasNext() {
 			req, err := c.request(int64(it.Next()))
 			if err != nil {
 				break
 			}
 			dst[filled] = req
+			filled++
+		}
+
+		return filled
+	}
+}
+
+// wcoptPopRemainder is wcoptPopRatio limited to the chunks that are not in priority, which may be nil.
+func wcoptPopRemainder(ratio float64, b *roaring.Bitmap, priority *roaring.Bitmap) popfn {
+	return func(c *chunks, pool bitmapx.Source, n int, dst []request) int {
+		room := min(len(dst), int(math.Ceil(float64(n)*ratio)))
+		if room <= 0 {
+			return 0
+		}
+
+		// an empty pool is not an error here, the caller decides what no requests means.
+		it := bitmapx.Intersect(b, pool).Excluding(priority)
+
+		filled := 0
+		for filled < room && it.HasNext() {
+			req, err := c.request(int64(it.Next()))
+			if err != nil {
+				break
+			}
+			dst[filled] = req
+			filled++
 		}
 
 		return filled
@@ -131,10 +165,13 @@ func wcoptPop(n int, selectors ...popfn) ChunkOp[[]request] {
 			return nil
 		}
 
+		// the same for all the selectors. nothing leaves the pool until they have all run.
+		pool := rcoptRequestPoolSource(c)
+
 		dst := make([]request, 0, n)
 		filled := 0
 		for _, s := range selectors {
-			filled += s(c, n, dst[filled:n])
+			filled += s(c, pool, n, dst[filled:n])
 		}
 		reqs := dst[:filled]
 
@@ -876,6 +913,16 @@ func rcoptRequestPool(c *chunks) *roaring.Bitmap {
 	}
 
 	return roaring.Or(c.missing, c.inflight)
+}
+
+// rcoptRequestPoolSource is rcoptRequestPool as a source that can be iterated,
+// without building the union of missing and inflight in endgame.
+func rcoptRequestPoolSource(c *chunks) bitmapx.Source {
+	if !rcoptEndgame(c) {
+		return c.missing
+	}
+
+	return bitmapx.Union{c.missing, c.inflight}
 }
 
 // rcoptEndgame is true once few enough pieces remain that outstanding chunks are offered to
