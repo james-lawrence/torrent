@@ -25,6 +25,7 @@ import (
 	"github.com/james-lawrence/torrent/internal/slicesx"
 	"github.com/james-lawrence/torrent/iplist"
 	"github.com/james-lawrence/torrent/logonce"
+	"github.com/james-lawrence/torrent/sockets"
 	"golang.org/x/time/rate"
 
 	"github.com/james-lawrence/torrent/dht/bep44"
@@ -274,10 +275,8 @@ func (s *Server) ServeBinding(ctx context.Context, pc net.PacketConn, bestaddr n
 
 func (s *Server) serveBinding(ctx context.Context, pc net.PacketConn, bestaddr netip.AddrPort, dedup bool) (Binding, error) {
 	_dedup := func(pc net.PacketConn) (*socketbinding, bool) {
-		incoming := errorsx.Zero(netx.AddrPort(pc.LocalAddr()))
 		return slicesx.Find(func(b *socketbinding) bool {
-			current := errorsx.Zero(netx.AddrPort(b.pc.LocalAddr()))
-			return current.Addr().Compare(incoming.Addr()) == 0
+			return samesocket(b.pc, pc)
 		}, s.bindings...)
 	}
 
@@ -361,7 +360,47 @@ func (s *Server) serveBinding(ctx context.Context, pc net.PacketConn, bestaddr n
 	return b, nil
 }
 
+// Bind the socket to the server. only packet sockets are served, others are ignored.
+func (s *Server) Bind(sock sockets.Socket) error {
+	pc, ok := sock.(net.PacketConn)
+	if !ok {
+		return nil
+	}
+
+	return s.Serve(context.Background(), pc)
+}
+
+// samesocket returns true when both sockets are bound to the same ip and port.
+func samesocket(a, b net.PacketConn) bool {
+	ap, err := netx.AddrPort(a.LocalAddr())
+	if err != nil {
+		return false
+	}
+
+	bp, err := netx.AddrPort(b.LocalAddr())
+	if err != nil {
+		return false
+	}
+
+	return ap == bp
+}
+
+// serving returns true if the socket is already bound to the server.
+func (s *Server) serving(pc net.PacketConn) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	return slices.ContainsFunc(s.bindings, func(b *socketbinding) bool {
+		return samesocket(b.pc, pc)
+	})
+}
+
+// Serve the packet socket, serving a socket that is already bound is a noop.
 func (s *Server) Serve(ctx context.Context, pc net.PacketConn) error {
+	if s.serving(pc) {
+		return nil
+	}
+
 	bound := pc.LocalAddr()
 
 	ap, err := netx.AddrPort(bound)
@@ -1037,11 +1076,11 @@ func (s *Server) Nodes() (nis []krpc.NodeInfo) {
 // Stops the server network activity and blocks until the goroutines it
 // started (per binding) have exited. This is all that's required to
 // clean-up a Server.
-func (s *Server) Close() {
+func (s *Server) Close() error {
 	s.mu.Lock()
 	if s.isClosed() {
 		s.mu.Unlock()
-		return
+		return nil
 	}
 	close(s.closed)
 	bindings := slices.Clone(s.bindings)
@@ -1063,6 +1102,8 @@ func (s *Server) Close() {
 	sctx, done := context.WithTimeout(context.Background(), 15*time.Second)
 	defer done()
 	errorsx.Log(asynccompute.Shutdown(sctx, s.pings))
+
+	return nil
 }
 
 func (s *Server) GetPeers(

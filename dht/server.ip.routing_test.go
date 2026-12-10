@@ -22,7 +22,7 @@ func mustListenUDP(t *testing.T, addr string) net.PacketConn {
 func TestServe_SingleSocket(t *testing.T) {
 	s, err := NewServer(8)
 	require.NoError(t, err)
-	t.Cleanup(s.Close)
+	t.Cleanup(func() { s.Close() })
 
 	b := backgroundServe(t, s, mustListenUDP(t, "127.0.0.1:0"))
 	require.False(t, b.ID().IsZero())
@@ -31,7 +31,7 @@ func TestServe_SingleSocket(t *testing.T) {
 func TestServe_MultiSocket(t *testing.T) {
 	s, err := NewServer(8)
 	require.NoError(t, err)
-	t.Cleanup(s.Close)
+	t.Cleanup(func() { s.Close() })
 
 	backgroundServe(t, s, mustListenUDP(t, "127.0.0.1:0"))
 	backgroundServe(t, s, mustListenUDP(t, "127.0.0.2:0"))
@@ -42,7 +42,7 @@ func TestServe_MultiSocket(t *testing.T) {
 func TestServe_BindingIDPerSocket(t *testing.T) {
 	s, err := NewServer(8)
 	require.NoError(t, err)
-	t.Cleanup(s.Close)
+	t.Cleanup(func() { s.Close() })
 
 	b4 := backgroundServe(t, s, mustListenUDP(t, "127.0.0.1:0"))
 	b6 := backgroundServe(t, s, mustListenUDP(t, "[::1]:0"))
@@ -56,7 +56,7 @@ func TestServe_BindingIDPerSocket(t *testing.T) {
 func TestAddrPort_SelectBinding(t *testing.T) {
 	s, err := NewServer(8)
 	require.NoError(t, err)
-	t.Cleanup(s.Close)
+	t.Cleanup(func() { s.Close() })
 
 	b4 := backgroundServe(t, s, mustListenUDP(t, "127.0.0.1:0"))
 
@@ -72,7 +72,7 @@ func TestAddrPort_SelectBinding(t *testing.T) {
 func TestAddrPort_SelectBinding_IPv6(t *testing.T) {
 	s, err := NewServer(8)
 	require.NoError(t, err)
-	t.Cleanup(s.Close)
+	t.Cleanup(func() { s.Close() })
 
 	b4 := backgroundServe(t, s, mustListenUDP(t, "127.0.0.1:0"))
 	b6 := backgroundServe(t, s, mustListenUDP(t, "[::1]:0"))
@@ -101,7 +101,7 @@ func TestAddrPort_SelectBinding_IPv6(t *testing.T) {
 func TestAddNode_RoutesIPv4ToIPv4Table(t *testing.T) {
 	s, err := NewServer(8)
 	require.NoError(t, err)
-	t.Cleanup(s.Close)
+	t.Cleanup(func() { s.Close() })
 
 	b4 := backgroundServe(t, s, mustListenUDP(t, "127.0.0.1:0"))
 	b6 := backgroundServe(t, s, mustListenUDP(t, "[::1]:0"))
@@ -121,7 +121,7 @@ func TestAddNode_RoutesIPv4ToIPv4Table(t *testing.T) {
 func TestAddNode_RoutesIPv6ToIPv6Table(t *testing.T) {
 	s, err := NewServer(8)
 	require.NoError(t, err)
-	t.Cleanup(s.Close)
+	t.Cleanup(func() { s.Close() })
 
 	b4 := backgroundServe(t, s, mustListenUDP(t, "127.0.0.1:0"))
 	b6 := backgroundServe(t, s, mustListenUDP(t, "[::1]:0"))
@@ -141,7 +141,7 @@ func TestAddNode_RoutesIPv6ToIPv6Table(t *testing.T) {
 func TestAddNode_IPv4IPv6Split(t *testing.T) {
 	s, err := NewServer(8)
 	require.NoError(t, err)
-	t.Cleanup(s.Close)
+	t.Cleanup(func() { s.Close() })
 
 	b4 := backgroundServe(t, s, mustListenUDP(t, "127.0.0.1:0"))
 	b6 := backgroundServe(t, s, mustListenUDP(t, "[::1]:0"))
@@ -166,7 +166,7 @@ func TestAddNode_IPv4IPv6Split(t *testing.T) {
 func TestAddNode_NoBindingForScope(t *testing.T) {
 	s, err := NewServer(8)
 	require.NoError(t, err)
-	t.Cleanup(s.Close)
+	t.Cleanup(func() { s.Close() })
 
 	b4 := backgroundServe(t, s, mustListenUDP(t, "127.0.0.1:0"))
 
@@ -188,7 +188,7 @@ func TestAddNode_NoBindingForScope(t *testing.T) {
 func TestSocketBinding_DynamicAddrEnforcesIPFamily(t *testing.T) {
 	s, err := NewServer(8)
 	require.NoError(t, err)
-	t.Cleanup(s.Close)
+	t.Cleanup(func() { s.Close() })
 
 	b4 := backgroundServe(t, s, mustListenUDP(t, "127.0.0.1:0"))
 	b6 := backgroundServe(t, s, mustListenUDP(t, "[::1]:0"))
@@ -230,7 +230,7 @@ func TestSocketBinding_DynamicAddrEnforcesIPFamily(t *testing.T) {
 func TestSocketBinding_IP6OnlyDynamicAddrEnforcesIPFamily(t *testing.T) {
 	s, err := NewServer(8)
 	require.NoError(t, err)
-	t.Cleanup(s.Close)
+	t.Cleanup(func() { s.Close() })
 
 	b6 := backgroundServe(t, s, mustListenUDP(t, "[::1]:0"))
 
@@ -265,7 +265,7 @@ func TestSocketBinding_IP6OnlyDynamicAddrEnforcesIPFamily(t *testing.T) {
 func TestReply_UsesBindingID(t *testing.T) {
 	s, err := NewServer(8)
 	require.NoError(t, err)
-	t.Cleanup(s.Close)
+	t.Cleanup(func() { s.Close() })
 
 	b := backgroundServe(t, s, mustListenUDP(t, "127.0.0.1:0"))
 

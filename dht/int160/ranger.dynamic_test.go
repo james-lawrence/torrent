@@ -14,7 +14,7 @@ func TestRangerDynamic(t *testing.T) {
 	t.Run("derives its stable suffix from the server id", func(t *testing.T) {
 		s, err := dht.NewServer(32)
 		require.NoError(t, err)
-		t.Cleanup(s.Close)
+		t.Cleanup(func() { s.Close() })
 
 		pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
 		require.NoError(t, err)
@@ -31,7 +31,7 @@ func TestRangerDynamic(t *testing.T) {
 	t.Run("Generate preserves the stable suffix of the server id", func(t *testing.T) {
 		s, err := dht.NewServer(32)
 		require.NoError(t, err)
-		t.Cleanup(s.Close)
+		t.Cleanup(func() { s.Close() })
 
 		pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
 		require.NoError(t, err)
@@ -49,7 +49,7 @@ func TestRangerDynamic(t *testing.T) {
 	t.Run("successive calls produce distinct values", func(t *testing.T) {
 		s, err := dht.NewServer(32)
 		require.NoError(t, err)
-		t.Cleanup(s.Close)
+		t.Cleanup(func() { s.Close() })
 
 		pc, err := net.ListenPacket("udp4", "127.0.0.1:0")
 		require.NoError(t, err)
