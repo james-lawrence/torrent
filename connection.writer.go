@@ -3,7 +3,6 @@ package torrent
 import (
 	"bytes"
 	"context"
-	"errors"
 	"fmt"
 	"log"
 	"math/rand"
@@ -856,7 +855,6 @@ func (t _connwriterRequests) genrequests(available *roaring.Bitmap, msg messageW
 	const nowork = 100 * time.Millisecond
 
 	var (
-		err         error
 		reqs        []request
 		req         request
 		unavailable empty
@@ -891,8 +889,14 @@ func (t _connwriterRequests) genrequests(available *roaring.Bitmap, msg messageW
 	})
 
 	max := max(0, t.lowrequestwatermark-t.requestsLen())
-	if reqs, err = t.t.chunks.Pop(max, pending); errors.As(err, &unavailable) {
-		if len(reqs) == 0 && (unavailable.Missing > 0 || unavailable.Outstanding > 0 || unavailable.Failed > 0) {
+	reqs = t.t.chunks.Write(wcoptPop(max, wcoptPopRatio(1, pending)))
+
+	if max > 0 && len(reqs) == 0 {
+		unavailable = t.t.chunks.Read(func(c *chunks) empty {
+			return empty{Outstanding: int(c.inflight.GetCardinality()), Missing: int(c.missing.GetCardinality()), Failed: int(c.failed.GetCardinality())}
+		})
+
+		if unavailable.Missing > 0 || unavailable.Outstanding > 0 || unavailable.Failed > 0 {
 			// mark out available set for refresh when we hit this state.
 			// this is because we remove chunks from our requestable set before we receive them.
 			// and when we run out of work and there is more things to request it means we missed some.
@@ -905,9 +909,6 @@ func (t _connwriterRequests) genrequests(available *roaring.Bitmap, msg messageW
 			t.cfg.debug().Printf("c(%p) seed(%t) available(%t) no work available - scheduled requestable update", t.connection, t.seed, !available.IsEmpty())
 			return
 		}
-	} else if err != nil {
-		t.cfg.errors().Printf("failed to request piece: %T - %v\n", err, err)
-		return
 	}
 
 	// t.cfg.debug().Printf("c(%p) seed(%t) avail(%d) filling buffer with requests low(%d) - max(%d) outstanding(%d) -> allowed(%d) actual %d", t.connection, t.seed, available.GetCardinality(), t.lowrequestwatermark, t.PeerMaxRequests, t.requestsLen(), max, len(reqs))

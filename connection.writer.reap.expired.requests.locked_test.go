@@ -12,8 +12,7 @@ func TestReapExpiredRequestsLocked(t *testing.T) {
 		ws := newTestWriterState(t)
 		ws.t.chunks.fill(ws.t.chunks.missing, uint64(ws.t.chunks.cmaximum))
 
-		reqs, err := ws.t.chunks.Pop(int(ws.t.chunks.cmaximum), ws.t.chunks.missing.Clone())
-		require.NoError(t, err)
+		reqs := ws.t.chunks.Write(wcoptPop(int(ws.t.chunks.cmaximum), wcoptPopRatio(1, ws.t.chunks.missing.Clone())))
 		require.NotEmpty(t, reqs)
 
 		ws.mutate(func(ws *writerstate) {
@@ -38,8 +37,7 @@ func TestReapExpiredRequestsLocked(t *testing.T) {
 		ws := newTestWriterState(t)
 		ws.t.chunks.fill(ws.t.chunks.missing, uint64(ws.t.chunks.cmaximum))
 
-		reqs, err := ws.t.chunks.Pop(int(ws.t.chunks.cmaximum), ws.t.chunks.missing.Clone())
-		require.NoError(t, err)
+		reqs := ws.t.chunks.Write(wcoptPop(int(ws.t.chunks.cmaximum), wcoptPopRatio(1, ws.t.chunks.missing.Clone())))
 		require.NotEmpty(t, reqs)
 
 		ws.mutate(func(ws *writerstate) {
@@ -64,8 +62,7 @@ func TestReapExpiredRequestsLocked(t *testing.T) {
 		ws := newTestWriterState(t)
 		ws.t.chunks.fill(ws.t.chunks.missing, uint64(ws.t.chunks.cmaximum))
 
-		reqs, err := ws.t.chunks.Pop(int(ws.t.chunks.cmaximum), ws.t.chunks.missing.Clone())
-		require.NoError(t, err)
+		reqs := ws.t.chunks.Write(wcoptPop(int(ws.t.chunks.cmaximum), wcoptPopRatio(1, ws.t.chunks.missing.Clone())))
 		require.Greater(t, len(reqs), 1, "need at least 2 requests to exercise a mixed sweep")
 
 		ws.mutate(func(ws *writerstate) {
@@ -97,8 +94,7 @@ func TestReapExpiredRequestsLocked(t *testing.T) {
 		ws := newTestWriterState(t)
 		ws.t.chunks.fill(ws.t.chunks.missing, uint64(ws.t.chunks.cmaximum))
 
-		reqs, err := ws.t.chunks.Pop(int(ws.t.chunks.cmaximum), ws.t.chunks.missing.Clone())
-		require.NoError(t, err)
+		reqs := ws.t.chunks.Write(wcoptPop(int(ws.t.chunks.cmaximum), wcoptPopRatio(1, ws.t.chunks.missing.Clone())))
 		require.Greater(t, len(reqs), 1, "need at least 2 requests to exercise a mixed sweep")
 
 		ws.mutate(func(ws *writerstate) {

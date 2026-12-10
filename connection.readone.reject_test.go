@@ -21,8 +21,7 @@ func TestReadOneReject(t *testing.T) {
 
 		ws.t.chunks.fill(ws.t.chunks.missing, uint64(ws.t.chunks.cmaximum))
 
-		reqs, err := ws.t.chunks.Pop(1, ws.t.chunks.missing.Clone())
-		require.NoError(t, err)
+		reqs := ws.t.chunks.Write(wcoptPop(1, wcoptPopRatio(1, ws.t.chunks.missing.Clone())))
 		require.Len(t, reqs, 1)
 		r := reqs[0]
 		cidx := ws.t.chunks.requestCID(r)
@@ -51,8 +50,7 @@ func TestReadOneReject(t *testing.T) {
 
 		ws.t.chunks.fill(ws.t.chunks.missing, uint64(ws.t.chunks.cmaximum))
 
-		reqs, err := ws.t.chunks.Pop(int(ws.t.chunks.cmaximum), ws.t.chunks.missing.Clone())
-		require.NoError(t, err)
+		reqs := ws.t.chunks.Write(wcoptPop(int(ws.t.chunks.cmaximum), wcoptPopRatio(1, ws.t.chunks.missing.Clone())))
 		require.Greater(t, len(reqs), 1, "need more than one request to exercise a batch")
 
 		ws.mutate(func(ws *writerstate) {
@@ -84,8 +82,7 @@ func TestReadOneReject(t *testing.T) {
 
 		ws.t.chunks.fill(ws.t.chunks.missing, uint64(ws.t.chunks.cmaximum))
 
-		reqs, err := ws.t.chunks.Pop(1, ws.t.chunks.missing.Clone())
-		require.NoError(t, err)
+		reqs := ws.t.chunks.Write(wcoptPop(1, wcoptPopRatio(1, ws.t.chunks.missing.Clone())))
 		require.Len(t, reqs, 1)
 		r := reqs[0]
 		cidx := ws.t.chunks.requestCID(r)
@@ -96,7 +93,7 @@ func TestReadOneReject(t *testing.T) {
 		})
 
 		d := pp.NewDecoder(bytes.NewReader(pp.Message{Type: pp.Reject, Index: r.Index, Begin: r.Begin, Length: r.Length}.MustMarshalBinary()), cn.t.chunks.pool)
-		_, err = cn.ReadOne(t.Context(), d, ws)
+		_, err := cn.ReadOne(t.Context(), d, ws)
 		require.Error(t, err)
 
 		require.Equal(t, 1, ws.requestsLen(), "the connection is dropped on this error, the request is released with the connection")

@@ -147,10 +147,7 @@ func (w *webseedWorker) step(ctx context.Context) error {
 	}
 
 	available := t.chunks.fill(roaring.New(), uint64(t.chunks.cmaximum))
-	reqs, err := t.chunks.Pop(n, available)
-	if err != nil {
-		return err
-	}
+	reqs := t.chunks.Write(wcoptPop(n, wcoptPopRatio(1, available)))
 	if len(reqs) == 0 {
 		return empty{}
 	}

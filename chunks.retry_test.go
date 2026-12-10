@@ -10,8 +10,7 @@ func TestRetry(t *testing.T) {
 	t.Run("an expired request never satisfied is returned to missing", func(t *testing.T) {
 		p := quickpopulate(newChunks(256, tinyTorrentInfo()))
 
-		reqs, err := p.Pop(1, p.missing.Clone())
-		require.NoError(t, err)
+		reqs := p.Write(wcoptPop(1, wcoptPopRatio(1, p.missing.Clone())))
 		require.Len(t, reqs, 1)
 		r := reqs[0]
 		cidx := p.requestCID(r)
@@ -25,8 +24,7 @@ func TestRetry(t *testing.T) {
 	t.Run("a request already verified by another claimant is left alone", func(t *testing.T) {
 		p := quickpopulate(newChunks(256, tinyTorrentInfo()))
 
-		reqs, err := p.Pop(1, p.missing.Clone())
-		require.NoError(t, err)
+		reqs := p.Write(wcoptPop(1, wcoptPopRatio(1, p.missing.Clone())))
 		require.Len(t, reqs, 1)
 		victim := reqs[0]
 		cidx := p.requestCID(victim)
@@ -46,8 +44,7 @@ func TestRetry(t *testing.T) {
 	t.Run("a request whose piece already completed is left alone", func(t *testing.T) {
 		p := quickpopulate(newChunks(256, tinyTorrentInfo()))
 
-		reqs, err := p.Pop(1, p.missing.Clone())
-		require.NoError(t, err)
+		reqs := p.Write(wcoptPop(1, wcoptPopRatio(1, p.missing.Clone())))
 		require.Len(t, reqs, 1)
 		victim := reqs[0]
 		cidx := p.requestCID(victim)

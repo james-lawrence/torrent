@@ -20,8 +20,7 @@ func TestReceiveChunkAfterRelease(t *testing.T) {
 
 		ws.t.chunks.fill(ws.t.chunks.missing, uint64(ws.t.chunks.cmaximum))
 
-		reqs, err := ws.t.chunks.Pop(1, ws.t.chunks.missing.Clone())
-		require.NoError(t, err)
+		reqs := ws.t.chunks.Write(wcoptPop(1, wcoptPopRatio(1, ws.t.chunks.missing.Clone())))
 		require.Len(t, reqs, 1)
 		r := reqs[0]
 		cidx := ws.t.chunks.requestCID(r)
@@ -38,8 +37,7 @@ func TestReceiveChunkAfterRelease(t *testing.T) {
 		require.True(t, ws.t.chunks.missing.ContainsInt(cidx), "the reaped chunk is back in the pool")
 
 		// another connection claims the chunk and delivers it.
-		again, err := ws.t.chunks.Pop(1, ws.t.chunks.missing.Clone())
-		require.NoError(t, err)
+		again := ws.t.chunks.Write(wcoptPop(1, wcoptPopRatio(1, ws.t.chunks.missing.Clone())))
 		require.Len(t, again, 1)
 		require.Equal(t, r.Digest, again[0].Digest, "the reaped chunk is the next one handed out")
 		ws.t.chunks.unverified.AddInt(cidx)
@@ -60,8 +58,7 @@ func TestReceiveChunkAfterRelease(t *testing.T) {
 
 		ws.t.chunks.fill(ws.t.chunks.missing, uint64(ws.t.chunks.cmaximum))
 
-		reqs, err := ws.t.chunks.Pop(1, ws.t.chunks.missing.Clone())
-		require.NoError(t, err)
+		reqs := ws.t.chunks.Write(wcoptPop(1, wcoptPopRatio(1, ws.t.chunks.missing.Clone())))
 		require.Len(t, reqs, 1)
 		r := reqs[0]
 		cidx := ws.t.chunks.requestCID(r)
@@ -80,8 +77,7 @@ func TestReceiveChunkAfterRelease(t *testing.T) {
 		require.True(t, ws.t.chunks.missing.ContainsInt(cidx), "the released chunk is back in the pool")
 
 		// another connection claims the chunk and delivers it.
-		again, err := ws.t.chunks.Pop(1, ws.t.chunks.missing.Clone())
-		require.NoError(t, err)
+		again := ws.t.chunks.Write(wcoptPop(1, wcoptPopRatio(1, ws.t.chunks.missing.Clone())))
 		require.Len(t, again, 1)
 		require.Equal(t, r.Digest, again[0].Digest, "the released chunk is the next one handed out")
 		ws.t.chunks.unverified.AddInt(cidx)

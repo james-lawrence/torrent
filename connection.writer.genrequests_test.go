@@ -31,8 +31,7 @@ func TestConnwriterRequestsGenrequests(t *testing.T) {
 		// another connection took every chunk, nothing is left for this one to pop.
 		everything := roaring.New()
 		everything.AddRange(0, uint64(ws.t.chunks.cmaximum))
-		taken, err := ws.t.chunks.Pop(int(ws.t.chunks.cmaximum), everything)
-		require.NoError(t, err)
+		taken := ws.t.chunks.Write(wcoptPop(int(ws.t.chunks.cmaximum), wcoptPopRatio(1, everything)))
 		require.Len(t, taken, int(ws.t.chunks.cmaximum))
 
 		var requested []request

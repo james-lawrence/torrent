@@ -68,8 +68,8 @@ func BenchmarkChunksPop(b *testing.B) {
 	available := bitmapx.Fill(n)
 
 	for i := 0; i < b.N && i < n; i++ {
-		_, err := p.Pop(1, available)
-		require.NoError(b, err)
+		reqs := p.Write(wcoptPop(1, wcoptPopRatio(1, available)))
+		require.NotEmpty(b, reqs)
 	}
 }
 
@@ -332,8 +332,7 @@ func TestChunksFailed(t *testing.T) {
 
 	require.Equal(t, 13, c.Cardinality(c.missing))
 
-	reqs, err := c.Pop(5, c.missing.Clone())
-	require.NoError(t, err)
+	reqs := c.Write(wcoptPop(5, wcoptPopRatio(1, c.missing.Clone())))
 	for _, r := range reqs {
 		touched.AddInt(c.requestCID(r))
 	}
@@ -351,8 +350,7 @@ func TestChunksFailedThenRetryClearsUnverified(t *testing.T) {
 
 	c := quickpopulate(newChunks(1, info))
 
-	reqs, err := c.Pop(5, c.missing.Clone())
-	require.NoError(t, err)
+	reqs := c.Write(wcoptPop(5, wcoptPopRatio(1, c.missing.Clone())))
 	for _, r := range reqs {
 		require.NoError(t, c.Verify(r))
 	}
@@ -372,15 +370,13 @@ func TestChunksPop(t *testing.T) {
 		require.NoError(t, err)
 		p := quickpopulate(newChunks(uint64(info.PieceLength), &info))
 
-		reqs, err := p.Pop(1, p.missing.Clone())
-		require.NoError(t, err)
+		reqs := p.Write(wcoptPop(1, wcoptPopRatio(1, p.missing.Clone())))
 		for _, req := range reqs {
 			require.Equal(t, 0, int(req.Index))
 			require.Equal(t, true, req.Reserved.Before(time.Now()))
 		}
 
-		reqs, err = p.Pop(1, p.missing.Clone())
-		require.NoError(t, err)
+		reqs = p.Write(wcoptPop(1, wcoptPopRatio(1, p.missing.Clone())))
 		for _, req := range reqs {
 			require.Equal(t, 1, int(req.Index))
 			require.Equal(t, true, req.Reserved.Before(time.Now()))
@@ -390,24 +386,21 @@ func TestChunksPop(t *testing.T) {
 	t.Run("far from completion: a chunk already inflight to one connection is not offered to another", func(t *testing.T) {
 		p := quickpopulate(newChunks(256, tinyTorrentInfo()))
 
-		reqs, err := p.Pop(1, p.missing.Clone())
-		require.NoError(t, err)
+		reqs := p.Write(wcoptPop(1, wcoptPopRatio(1, p.missing.Clone())))
 		require.Len(t, reqs, 1)
 		victim := reqs[0]
 
 		available := roaring.New()
 		available.AddInt(p.requestCID(victim))
 
-		second, err := p.Pop(1, available)
-		require.Error(t, err, "the only candidate is already inflight to someone else and should not be offered again")
-		require.Empty(t, second)
+		second := p.Write(wcoptPop(1, wcoptPopRatio(1, available)))
+		require.Empty(t, second, "the only candidate is already inflight to someone else and should not be offered again")
 	})
 
 	t.Run("near completion: a chunk already inflight to one connection is offered to another", func(t *testing.T) {
 		p := quickpopulate(newChunks(256, tinyTorrentInfo()))
 
-		reqs, err := p.Pop(1, p.missing.Clone())
-		require.NoError(t, err)
+		reqs := p.Write(wcoptPop(1, wcoptPopRatio(1, p.missing.Clone())))
 		require.Len(t, reqs, 1)
 		victim := reqs[0]
 
@@ -418,8 +411,7 @@ func TestChunksPop(t *testing.T) {
 		available := roaring.New()
 		available.AddInt(p.requestCID(victim))
 
-		second, err := p.Pop(1, available)
-		require.NoError(t, err)
+		second := p.Write(wcoptPop(1, wcoptPopRatio(1, available)))
 		require.Len(t, second, 1)
 		require.Equal(t, victim.Digest, second[0].Digest)
 	})
@@ -433,7 +425,11 @@ func TestChunksComplete(t *testing.T) {
 	require.True(t, p.ChunksMissing(0))
 
 	available := bitmapx.Fill(p.lastChunk(0) + 1)
-	for rs, err := p.Pop(1, available); err == nil; rs, err = p.Pop(1, available) {
+	for {
+		rs := p.Write(wcoptPop(1, wcoptPopRatio(1, available)))
+		if len(rs) == 0 {
+			break
+		}
 		for _, r := range rs {
 			require.NoError(t, p.Verify(r))
 		}
@@ -618,8 +614,8 @@ func BenchmarkChunksPopBatch(b *testing.B) {
 
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
-		_, err := p.Pop(32, available)
-		if err != nil {
+		reqs := p.Write(wcoptPop(32, wcoptPopRatio(1, available)))
+		if len(reqs) == 0 {
 			// Stop if queue empties; real benchmark runs will adjust N accordingly.
 			break
 		}

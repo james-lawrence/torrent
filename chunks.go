@@ -94,6 +94,64 @@ func wcoptEndgame(fraction float64) chunkopt {
 	}
 }
 
+// popfn selects requests for wcoptPop. n is the total wanted, dst is the part of the
+// result not yet filled, the selector fills it from the start and returns how many it filled.
+// chunk state is unchanged, see wcoptPop.
+type popfn func(c *chunks, n int, dst []request) int
+
+// wcoptPopRatio fills dst with up to ratio (0.0-1.0) of n, rounded up, from the chunks of b
+// that are in the request pool.
+func wcoptPopRatio(ratio float64, b *roaring.Bitmap) popfn {
+	return func(c *chunks, n int, dst []request) int {
+		room := min(len(dst), int(math.Ceil(float64(n)*ratio)))
+		if room <= 0 {
+			return 0
+		}
+
+		// an empty pool is not an error here, the caller decides what no requests means.
+		it := roaring.And(b, rcoptRequestPool(c)).Iterator()
+		filled := 0
+		for ; filled < room && it.HasNext(); filled++ {
+			req, err := c.request(int64(it.Next()))
+			if err != nil {
+				break
+			}
+			dst[filled] = req
+		}
+
+		return filled
+	}
+}
+
+// wcoptPop selects up to n requests by running the selectors in order, each filling
+// what the previous left, then advances them from missing to outstanding.
+func wcoptPop(n int, selectors ...popfn) ChunkOp[[]request] {
+	return func(c *chunks) []request {
+		if n <= 0 { // sanity check.
+			return nil
+		}
+
+		dst := make([]request, 0, n)
+		filled := 0
+		for _, s := range selectors {
+			filled += s(c, n, dst[filled:n])
+		}
+		reqs := dst[:filled]
+
+		// stamp the reservation as the chunk becomes outstanding - the owning
+		// connection uses this to reap its own expired requests.
+		ts := time.Now()
+		for i := range reqs {
+			cidx := c.requestCID(reqs[i])
+			reqs[i].Reserved = ts
+			c.inflight.AddInt(cidx)
+			c.missing.Remove(uint32(cidx))
+		}
+
+		return reqs
+	}
+}
+
 func newChunks(clength uint64, m *metainfo.Info, options ...chunkopt) *chunks {
 	if clength == 0 {
 		panic("chunksize cannot be zero")
@@ -492,46 +550,6 @@ func (t *chunks) Peek(available *roaring.Bitmap) (req request, err error) {
 	defer t.mu.RUnlock()
 	_, req, err = t.peek(available)
 	return req, err
-}
-
-// Pop the next piece to request. this advances a chunk from missing to oustanding.
-//
-// TODO: it'd be nice to use available as the bitmap to pop from to avoid repeatedly
-// having to scan from start to finish the missing bitmap on torrent that contain pieces
-// that are near the end of the local priority list. which slows down all connections.
-//
-// instead we could Pop off the available bitmap and mark it in both bitmaps as outstanding.
-// the outstanding request could track which available bitmap it belongs to.
-// but this complicates some of the logic, and I'm leaving it to do once refactoring
-// the locks and contention issues are resolved.
-func (t *chunks) Pop(n int, available *roaring.Bitmap) (reqs []request, err error) {
-	if n <= 0 { // sanity check.
-		return reqs, nil
-	}
-
-	t.mu.Lock()
-	defer t.mu.Unlock()
-
-	dst := make([]peeked, n)
-	filled, err := t.peekn(available, dst)
-	if err != nil {
-		return nil, err
-	}
-
-	// stamp the reservation as the chunk becomes outstanding - the owning
-	// connection uses this to reap its own expired requests.
-	ts := time.Now()
-
-	reqs = make([]request, filled)
-	for i := range filled {
-		p := dst[i]
-		p.req.Reserved = ts
-		t.inflight.AddInt(int(p.cidx))
-		t.missing.Remove(uint32(p.cidx))
-		reqs[i] = p.req
-	}
-
-	return reqs, nil
 }
 
 func (t *chunks) retry(r request) {

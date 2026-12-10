@@ -30,8 +30,7 @@ func TestReceiveChunk(t *testing.T) {
 
 		ws.t.chunks.fill(ws.t.chunks.missing, uint64(ws.t.chunks.cmaximum))
 
-		reqs, err := ws.t.chunks.Pop(1, ws.t.chunks.missing.Clone())
-		require.NoError(t, err)
+		reqs := ws.t.chunks.Write(wcoptPop(1, wcoptPopRatio(1, ws.t.chunks.missing.Clone())))
 		require.Len(t, reqs, 1)
 		r := reqs[0]
 		cidx := ws.t.chunks.requestCID(r)
@@ -41,7 +40,7 @@ func TestReceiveChunk(t *testing.T) {
 			ws.requested.AddInt(cidx)
 		})
 
-		err = cn.receiveChunk(&pp.Message{Type: pp.Piece, Index: r.Index, Begin: r.Begin, Piece: make([]byte, r.Length)}, ws)
+		err := cn.receiveChunk(&pp.Message{Type: pp.Piece, Index: r.Index, Begin: r.Begin, Piece: make([]byte, r.Length)}, ws)
 		require.Error(t, err, "the failed write must be reported")
 
 		require.False(t, ws.t.chunks.inflight.ContainsInt(cidx), "a chunk that could not be stored must not stay inflight, nobody is going to deliver it")
@@ -56,8 +55,7 @@ func TestReceiveChunk(t *testing.T) {
 
 		ws.t.chunks.fill(ws.t.chunks.missing, uint64(ws.t.chunks.cmaximum))
 
-		reqs, err := ws.t.chunks.Pop(1, ws.t.chunks.missing.Clone())
-		require.NoError(t, err)
+		reqs := ws.t.chunks.Write(wcoptPop(1, wcoptPopRatio(1, ws.t.chunks.missing.Clone())))
 		require.Len(t, reqs, 1)
 		r := reqs[0]
 		cidx := ws.t.chunks.requestCID(r)
