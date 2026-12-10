@@ -411,7 +411,7 @@ func TestChunksPop(t *testing.T) {
 		require.Len(t, reqs, 1)
 		victim := reqs[0]
 
-		// force near completion. copRequestPool only reads completed/pieces,
+		// force near completion. rcoptRequestPool only reads completed/pieces,
 		// so it doesn't need to be otherwise consistent with missing here.
 		p.completed.AddRange(0, p.pieces)
 

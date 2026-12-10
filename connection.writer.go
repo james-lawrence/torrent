@@ -156,7 +156,7 @@ func connexfast(ws *writerstate, n cstate.T) cstate.T {
 	return cstate.Fn(func(context.Context, *cstate.Shared) cstate.T {
 		defer cn.cfg.debug().Printf("c(%p) seed(%t) fast extension completed\n", cn, cn.t.seeding())
 		if !cn.supported(btprotocol.ExtensionBitFast) {
-			cn.sentHaves = cn.t.chunks.Read(copCompletedBitmap)
+			cn.sentHaves = cn.t.chunks.Read(rcoptCompletedBitmap)
 			if _, err := ws.PostBitfield(cn.sentHaves); err != nil {
 				return cstate.Failure(err)
 			}
@@ -192,7 +192,7 @@ func connexfast(ws *writerstate, n cstate.T) cstate.T {
 			return n
 		default:
 			cn.cfg.debug().Printf("c(%p) seed(%t) posting bitfield: r(%d) u(%d) c(%d) cmax(%d)\n", cn, cn.t.seeding(), readable, cn.t.chunks.Cardinality(cn.t.chunks.unverified), cn.t.chunks.Cardinality(cn.t.chunks.completed), cn.t.chunks.cmaximum)
-			cn.sentHaves = cn.t.chunks.Read(copCompletedBitmap)
+			cn.sentHaves = cn.t.chunks.Read(rcoptCompletedBitmap)
 			if _, err := ws.PostBitfield(cn.sentHaves); err != nil {
 				return cstate.Failure(err)
 			}
@@ -721,7 +721,7 @@ func (t _connwriterRequests) determineInterest(msg messageWriter) *roaring.Bitma
 		return t.requestable
 	}
 
-	if snap := t.t.chunks.Read(copCompletedOutstandingDebugSnapshot); uint64(snap.completed) == t.t.chunks.pieces {
+	if snap := t.t.chunks.Read(rcoptCompletedOutstandingDebugSnapshot); uint64(snap.completed) == t.t.chunks.pieces {
 		t.cfg.debug().Printf("c(%p) seed(%t) disabling requestable - have all data m(%d) o(%d) c(%d) p(%d)\n", t.connection, t.seed, snap.completed, snap.outstanding, snap.completed, t.t.chunks.pieces)
 		t.refreshrequestable.Store(new(timex.Inf()))
 		t.requestable = roaring.New()

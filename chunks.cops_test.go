@@ -15,7 +15,7 @@ func TestCopRequestPool(t *testing.T) {
 		inflight.AddInt(9)
 		c := &chunks{chunkstate: chunkstate{pieces: 0, endgame: 0.15, completed: roaring.New(), missing: missing, inflight: inflight}}
 
-		pool := copRequestPool(c)
+		pool := rcoptRequestPool(c)
 		assert.True(t, pool.ContainsInt(5))
 		assert.False(t, pool.ContainsInt(9))
 	})
@@ -27,7 +27,7 @@ func TestCopRequestPool(t *testing.T) {
 		inflight.AddInt(9)
 		c := &chunks{chunkstate: chunkstate{pieces: 100, endgame: 0.15, completed: roaring.New(), missing: missing, inflight: inflight}}
 
-		pool := copRequestPool(c)
+		pool := rcoptRequestPool(c)
 		assert.True(t, pool.ContainsInt(5))
 		assert.False(t, pool.ContainsInt(9))
 	})
@@ -41,7 +41,7 @@ func TestCopRequestPool(t *testing.T) {
 		inflight.AddInt(9)
 		c := &chunks{chunkstate: chunkstate{pieces: 100, endgame: 0.15, completed: completed, missing: missing, inflight: inflight}}
 
-		pool := copRequestPool(c)
+		pool := rcoptRequestPool(c)
 		assert.True(t, pool.ContainsInt(5))
 		assert.False(t, pool.ContainsInt(9), "a chunk already inflight to another connection must not be offered while far from completion")
 	})
@@ -55,7 +55,7 @@ func TestCopRequestPool(t *testing.T) {
 		inflight.AddInt(9)
 		c := &chunks{chunkstate: chunkstate{pieces: 100, endgame: 0.15, completed: completed, missing: missing, inflight: inflight}}
 
-		pool := copRequestPool(c)
+		pool := rcoptRequestPool(c)
 		assert.True(t, pool.ContainsInt(5))
 		assert.True(t, pool.ContainsInt(9), "near completion, a chunk already inflight to another connection must also be offered")
 	})
@@ -69,7 +69,7 @@ func TestCopRequestPool(t *testing.T) {
 		inflight.AddInt(9)
 		c := &chunks{chunkstate: chunkstate{pieces: 100, endgame: 0.15, completed: completed, missing: missing, inflight: inflight}}
 
-		pool := copRequestPool(c)
+		pool := rcoptRequestPool(c)
 		assert.True(t, pool.ContainsInt(5))
 		assert.True(t, pool.ContainsInt(9))
 	})
@@ -84,7 +84,7 @@ func TestCopRequestPool(t *testing.T) {
 		inflight.AddInt(9)
 		c := &chunks{chunkstate: chunkstate{pieces: 100, endgame: 0.25, completed: completed, missing: missing, inflight: inflight}}
 
-		pool := copRequestPool(c)
+		pool := rcoptRequestPool(c)
 		assert.True(t, pool.ContainsInt(5))
 		assert.True(t, pool.ContainsInt(9), "a wider configured endgame fraction must trigger earlier than the 15% default")
 	})

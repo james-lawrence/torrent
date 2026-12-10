@@ -170,7 +170,7 @@ func TuneReadBytesRemaining(v *int64) Tuner {
 		t.rLock()
 		defer t.rUnlock()
 
-		*v = max(int64(t.chunks.Read(copSnapshot(&Stats{})).Remaining), 0)
+		*v = max(int64(t.chunks.Read(rcoptSnapshot(&Stats{})).Remaining), 0)
 		return nil
 	}
 }
@@ -448,7 +448,7 @@ func TuneVerifyBitmap(unverified *roaring.Bitmap, n uint64) Tuner {
 
 		t.chunks.Mut(DownloadedSnapshotRestore(unverified))
 
-		downloaded := t.chunks.Read(copCompletedPieces)
+		downloaded := t.chunks.Read(rcoptCompletedPieces)
 		if downloaded.IsEmpty() {
 			return nil
 		}
@@ -467,7 +467,7 @@ func TuneVerifyBitmap(unverified *roaring.Bitmap, n uint64) Tuner {
 		// the bitmap is correct, count the pieces that weren't sampled as validated now. they are
 		// credited so that hashing them later (when they are read) doesn't count them a second time.
 		unsampled := bitmapx.AndNot(downloaded, sample)
-		t.chunks.Mut(chunkoptCredit(unsampled))
+		t.chunks.Mut(wcoptCredit(unsampled))
 		unsampled.Iterate(func(pid uint32) bool {
 			if p := t.piece(int(pid)); p != nil {
 				n := p.Length()
@@ -675,7 +675,7 @@ func zeroTorrent(md Metadata, options ...Tuner) *torrent {
 		lastConnection:          atomicx.Pointer(time.Now()),
 		lastActivity:            atomicx.Pointer(time.Now()),
 		event:                   &sync.Cond{L: mu},
-		chunks:                  newChunks(defaultChunkSize, metainfo.NewInfo(), chunkoptCond(chunkcond)),
+		chunks:                  newChunks(defaultChunkSize, metainfo.NewInfo(), wcoptCond(chunkcond)),
 	}
 
 	*tmp.digests = newDigestsFromTorrent(tmp)
@@ -703,7 +703,7 @@ func newTorrent(cl *Client, src Metadata, options ...Tuner) *torrent {
 		storageOpener:           storage.NewClient(langx.FirstNonZero(src.Storage, cl.config.defaultStorage)),
 		maxEstablishedConns:     atomicx.Int32(defaultMaxEstablishedConns),
 		duplicateRequestTimeout: time.Second,
-		chunks:                  newChunks(langx.FirstNonZero(src.ChunkSize, defaultChunkSize), metainfo.NewInfo(), chunkoptCond(chunkcond)),
+		chunks:                  newChunks(langx.FirstNonZero(src.ChunkSize, defaultChunkSize), metainfo.NewInfo(), wcoptCond(chunkcond)),
 		pex:                     newPex(),
 		storage:                 storage.NewZero(),
 		digests:                 new(digests),
@@ -1633,7 +1633,7 @@ func (t *torrent) statsLocked() (ret Stats) {
 	ret.PendingPeers, ret.HalfOpenPeers = t.peers.Stats()
 	ret.LastConnection = langx.Zero(t.lastConnection.Load())
 	ret.LastActivity = langx.Zero(t.lastActivity.Load())
-	t.chunks.Read(copSnapshot(&ret))
+	t.chunks.Read(rcoptSnapshot(&ret))
 
 	// TODO: these can be moved to the connections directly.
 	// moving it will reduce the need to iterate the connections

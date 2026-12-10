@@ -73,22 +73,22 @@ func pindex(chunk, plength, clength int64) int64 {
 
 type chunkopt func(*chunks)
 
-func chunkoptCond(cond *sync.Cond) chunkopt {
+func wcoptCond(cond *sync.Cond) chunkopt {
 	return func(c *chunks) {
 		c.cond = cond
 	}
 }
 
-func chunkoptCompleted(completed *roaring.Bitmap) chunkopt {
+func wcoptCompleted(completed *roaring.Bitmap) chunkopt {
 	return func(c *chunks) {
 		c.completed = completed
 	}
 }
 
-// chunkoptEndgame overrides the fraction of remaining pieces (0.0-1.0) below
-// which copRequestPool starts offering chunks already outstanding to another
+// wcoptEndgame overrides the fraction of remaining pieces (0.0-1.0) below
+// which rcoptRequestPool starts offering chunks already outstanding to another
 // connection. Defaults to 0.15.
-func chunkoptEndgame(fraction float64) chunkopt {
+func wcoptEndgame(fraction float64) chunkopt {
 	return func(c *chunks) {
 		c.endgame = fraction
 	}
@@ -139,7 +139,7 @@ func resetChunks(orig *chunks, clength uint64, m *metainfo.Info) *chunks {
 	orig.mu.Lock()
 	defer orig.mu.Unlock()
 
-	fresh := newChunks(clength, m, chunkoptCompleted(orig.completed), chunkoptEndgame(orig.endgame))
+	fresh := newChunks(clength, m, wcoptCompleted(orig.completed), wcoptEndgame(orig.endgame))
 	orig.chunkstate = fresh.chunkstate
 
 	return orig
@@ -169,7 +169,7 @@ type chunkstate struct {
 	gracePeriod time.Duration
 
 	// endgame is the fraction of remaining pieces (0.0-1.0) below which
-	// copRequestPool starts offering chunks already outstanding to another
+	// rcoptRequestPool starts offering chunks already outstanding to another
 	// connection, so one slow/stalled peer holding the last few chunks
 	// can't stall the finish.
 	endgame float64
@@ -275,7 +275,7 @@ func (t *chunks) zero(b *roaring.Bitmap) *roaring.Bitmap {
 // Fills the provided slice with the next available chunks without modifying state.
 func (t *chunks) peekn(available *roaring.Bitmap, dst []peeked) (int, error) {
 	union := available.Clone()
-	union.And(copRequestPool(t))
+	union.And(rcoptRequestPool(t))
 
 	if union.IsEmpty() {
 		return 0, empty{Outstanding: int(t.inflight.GetCardinality()), Missing: int(t.missing.GetCardinality()), Failed: int(t.failed.GetCardinality())}
@@ -782,8 +782,8 @@ func (t *chunks) String() string {
 	)
 }
 
-// copSnapshot populates the chunk counts and downloaded/optimistic/remaining bytes of the given stats.
-func copSnapshot(s *Stats) ChunkOp[*Stats] {
+// rcoptSnapshot populates the chunk counts and downloaded/optimistic/remaining bytes of the given stats.
+func rcoptSnapshot(s *Stats) ChunkOp[*Stats] {
 	return func(c *chunks) *Stats {
 		s.Missing = int(c.missing.GetCardinality())
 		s.Outstanding = int(c.inflight.GetCardinality())
@@ -822,7 +822,7 @@ func copSnapshot(s *Stats) ChunkOp[*Stats] {
 
 type copCompletedOutstanding struct{ completed, outstanding int }
 
-func copCompletedOutstandingDebugSnapshot(c *chunks) copCompletedOutstanding {
+func rcoptCompletedOutstandingDebugSnapshot(c *chunks) copCompletedOutstanding {
 	return copCompletedOutstanding{completed: int(c.completed.GetCardinality()), outstanding: int(c.inflight.GetCardinality())}
 }
 
@@ -830,7 +830,7 @@ type copDebugCounts struct {
 	missing, failed, outstanding, unverified, completed int
 }
 
-func copDebugSnapshot(c *chunks) copDebugCounts {
+func rcoptDebugSnapshot(c *chunks) copDebugCounts {
 	return copDebugCounts{
 		missing:     int(c.missing.GetCardinality()),
 		failed:      int(c.failed.GetCardinality()),
@@ -840,11 +840,11 @@ func copDebugSnapshot(c *chunks) copDebugCounts {
 	}
 }
 
-func copCompletedBitmap(c *chunks) *roaring.Bitmap {
+func rcoptCompletedBitmap(c *chunks) *roaring.Bitmap {
 	return c.completed.Clone()
 }
 
-// copRequestPool returns the chunk ids currently eligible to be popped for a
+// rcoptRequestPool returns the chunk ids currently eligible to be popped for a
 // request. normally that's only chunks nobody has asked for yet (missing).
 // once few enough chunks remain, it also includes chunks already outstanding
 // to some other connection (inflight), so one slow/stalled peer holding the
@@ -852,7 +852,7 @@ func copCompletedBitmap(c *chunks) *roaring.Bitmap {
 // already-requested set is still excluded upstream
 // (writerstate.requested's unconditional AndNot), so this only ever lets a
 // *different* connection claim it.
-func copRequestPool(c *chunks) *roaring.Bitmap {
+func rcoptRequestPool(c *chunks) *roaring.Bitmap {
 	if c.pieces == 0 {
 		return c.missing
 	}
@@ -874,23 +874,23 @@ func DownloadedSnapshotSave(c *chunks) *roaring.Bitmap {
 	return bm
 }
 
-// chunkoptCredit records the pieces as already counted as validated.
-func chunkoptCredit(pieces *roaring.Bitmap) chunkopt {
+// wcoptCredit records the pieces as already counted as validated.
+func wcoptCredit(pieces *roaring.Bitmap) chunkopt {
 	return func(c *chunks) {
 		c.credited.Or(pieces)
 	}
 }
 
-// copUncredit reports whether the piece was already counted as validated, and clears it
+// wcoptUncredit reports whether the piece was already counted as validated, and clears it
 // so that only the first hash of the piece after the credit is skipped.
-func copUncredit(pid uint64) ChunkOp[bool] {
+func wcoptUncredit(pid uint64) ChunkOp[bool] {
 	return func(c *chunks) bool {
 		return c.credited.CheckedRemove(uint32(pid))
 	}
 }
 
-// copCompletedPieces returns the pieces that have every chunk downloaded but not yet verified.
-func copCompletedPieces(c *chunks) *roaring.Bitmap {
+// rcoptCompletedPieces returns the pieces that have every chunk downloaded but not yet verified.
+func rcoptCompletedPieces(c *chunks) *roaring.Bitmap {
 	pieces := roaring.New()
 	for pid := uint64(0); pid < c.pieces; pid++ {
 		min, max := c.Range(pid)

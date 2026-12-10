@@ -725,7 +725,7 @@ func (cn *connection) ReadOne(ctx context.Context, decoder *pp.Decoder, ws *writ
 	cn.lastMessageReceived.Store(new(time.Now()))
 
 	if msg.Keepalive {
-		dc := cn.t.chunks.Read(copDebugSnapshot)
+		dc := cn.t.chunks.Read(rcoptDebugSnapshot)
 		cn.cfg.debug().Printf("(%d) c(%p) id(%s) seed(%t) remote(%s) claimed(%d) - RECEIVED KEEPALIVE - missing(%d) - failed(%d) - outstanding(%d) - unverified(%d) - completed(%d)\n", os.Getpid(), cn, cn.t.md.ID, cn.cfg.Seed, cn.conn.RemoteAddr(), cn.claimed.GetCardinality(), dc.missing, dc.failed, dc.outstanding, dc.unverified, dc.completed)
 		return
 	}

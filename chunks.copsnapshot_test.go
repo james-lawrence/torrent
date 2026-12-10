@@ -19,7 +19,7 @@ func TestCopSnapshot(t *testing.T) {
 		c.failed.Add(40)
 		c.completed.AddMany([]uint32{0, 2, 3, 4})
 
-		s := c.Read(copSnapshot(&Stats{}))
+		s := c.Read(rcoptSnapshot(&Stats{}))
 		require.Equal(t, 5, s.Missing)
 		require.Equal(t, 3, s.Outstanding)
 		require.Equal(t, 2, s.Unverified)
@@ -30,7 +30,7 @@ func TestCopSnapshot(t *testing.T) {
 	t.Run("nothing downloaded leaves every byte remaining", func(t *testing.T) {
 		c := newChunks(256, tinyTorrentInfo())
 
-		s := c.Read(copSnapshot(&Stats{}))
+		s := c.Read(rcoptSnapshot(&Stats{}))
 		require.EqualValues(t, 0, s.Downloaded)
 		require.EqualValues(t, 0, s.DownloadedOptimistic)
 		require.EqualValues(t, 16*bytesx.KiB, s.Remaining)
@@ -40,7 +40,7 @@ func TestCopSnapshot(t *testing.T) {
 		c := newChunks(256, tinyTorrentInfo())
 		c.completed.AddMany([]uint32{0, 2})
 
-		s := c.Read(copSnapshot(&Stats{}))
+		s := c.Read(rcoptSnapshot(&Stats{}))
 		require.EqualValues(t, 2*bytesx.KiB, s.Downloaded)
 		require.EqualValues(t, 14*bytesx.KiB, s.Remaining)
 	})
@@ -50,7 +50,7 @@ func TestCopSnapshot(t *testing.T) {
 		c.unverified.AddRange(4, 12)
 		c.credited.AddMany([]uint32{1, 2})
 
-		s := c.Read(copSnapshot(&Stats{}))
+		s := c.Read(rcoptSnapshot(&Stats{}))
 		require.EqualValues(t, 2*bytesx.KiB, s.Downloaded)
 		require.EqualValues(t, 14*bytesx.KiB, s.Remaining)
 	})
@@ -60,7 +60,7 @@ func TestCopSnapshot(t *testing.T) {
 		c.completed.AddMany([]uint32{0, 1})
 		c.credited.AddMany([]uint32{1, 2})
 
-		s := c.Read(copSnapshot(&Stats{}))
+		s := c.Read(rcoptSnapshot(&Stats{}))
 		require.EqualValues(t, 3*bytesx.KiB, s.Downloaded)
 		require.EqualValues(t, 13*bytesx.KiB, s.Remaining)
 	})
@@ -70,7 +70,7 @@ func TestCopSnapshot(t *testing.T) {
 		c.unverified.AddMany([]uint32{5, 6})
 		c.completed.Add(0)
 
-		s := c.Read(copSnapshot(&Stats{}))
+		s := c.Read(rcoptSnapshot(&Stats{}))
 		require.EqualValues(t, bytesx.KiB, s.Downloaded)
 		require.EqualValues(t, 15*bytesx.KiB, s.Remaining)
 	})
@@ -80,7 +80,7 @@ func TestCopSnapshot(t *testing.T) {
 		c.completed.AddMany([]uint32{0, 2})
 		c.unverified.AddMany([]uint32{5, 6})
 
-		s := c.Read(copSnapshot(&Stats{}))
+		s := c.Read(rcoptSnapshot(&Stats{}))
 		require.EqualValues(t, (2*bytesx.KiB)+(2*256), s.DownloadedOptimistic)
 		require.EqualValues(t, 2*bytesx.KiB, s.Downloaded, "only the good pieces are downloaded")
 	})
@@ -90,7 +90,7 @@ func TestCopSnapshot(t *testing.T) {
 		c.unverified.AddRange(4, 12)
 		c.credited.AddMany([]uint32{1, 2})
 
-		s := c.Read(copSnapshot(&Stats{}))
+		s := c.Read(rcoptSnapshot(&Stats{}))
 		require.EqualValues(t, 8*256, s.DownloadedOptimistic)
 		require.EqualValues(t, 2*bytesx.KiB, s.Downloaded)
 	})
@@ -106,7 +106,7 @@ func TestCopSnapshot(t *testing.T) {
 		c.completed.AddMany([]uint32{0, 10})
 		c.unverified.AddMany([]uint32{8, 9})
 
-		s := c.Read(copSnapshot(&Stats{}))
+		s := c.Read(rcoptSnapshot(&Stats{}))
 		require.EqualValues(t, bytesx.KiB+512+(2*256), s.DownloadedOptimistic)
 	})
 
@@ -116,7 +116,7 @@ func TestCopSnapshot(t *testing.T) {
 		c.inflight.AddMany([]uint32{20, 21})
 		c.failed.Add(40)
 
-		s := c.Read(copSnapshot(&Stats{}))
+		s := c.Read(rcoptSnapshot(&Stats{}))
 		require.EqualValues(t, 0, s.Downloaded)
 		require.EqualValues(t, 16*bytesx.KiB, s.Remaining)
 	})
@@ -126,7 +126,7 @@ func TestCopSnapshot(t *testing.T) {
 		require.EqualValues(t, 16, c.pieces)
 		c.completed.Add(15)
 
-		s := c.Read(copSnapshot(&Stats{}))
+		s := c.Read(rcoptSnapshot(&Stats{}))
 		require.EqualValues(t, bytesx.KiB, s.Downloaded)
 		require.EqualValues(t, 15*bytesx.KiB, s.Remaining)
 	})
@@ -143,7 +143,7 @@ func TestCopSnapshot(t *testing.T) {
 		require.EqualValues(t, 11, c.pieces)
 		c.completed.AddMany([]uint32{0, 10})
 
-		s := c.Read(copSnapshot(&Stats{}))
+		s := c.Read(rcoptSnapshot(&Stats{}))
 		require.EqualValues(t, bytesx.KiB+512, s.Downloaded)
 		require.EqualValues(t, 9*bytesx.KiB, s.Remaining)
 	})
@@ -158,7 +158,7 @@ func TestCopSnapshot(t *testing.T) {
 		c := newChunks(256, info)
 		c.credited.AddMany([]uint32{0, 10})
 
-		s := c.Read(copSnapshot(&Stats{}))
+		s := c.Read(rcoptSnapshot(&Stats{}))
 		require.EqualValues(t, bytesx.KiB+512, s.Downloaded)
 		require.EqualValues(t, 9*bytesx.KiB, s.Remaining)
 	})
@@ -175,7 +175,7 @@ func TestCopSnapshot(t *testing.T) {
 		c.credited.Add(10)
 		c.unverified.AddMany([]uint32{40, 41})
 
-		s := c.Read(copSnapshot(&Stats{}))
+		s := c.Read(rcoptSnapshot(&Stats{}))
 		require.EqualValues(t, 512, s.Downloaded)
 		require.EqualValues(t, 512, s.DownloadedOptimistic)
 	})
@@ -184,7 +184,7 @@ func TestCopSnapshot(t *testing.T) {
 		c := newChunks(256, &metainfo.Info{})
 
 		require.NotPanics(t, func() {
-			s := c.Read(copSnapshot(&Stats{}))
+			s := c.Read(rcoptSnapshot(&Stats{}))
 			require.EqualValues(t, 0, s.Downloaded)
 			require.EqualValues(t, 0, s.DownloadedOptimistic)
 			require.EqualValues(t, 0, s.Remaining)
@@ -201,7 +201,7 @@ func TestCopSnapshot(t *testing.T) {
 		c := newChunks(256, info)
 		c.completed.AddMany([]uint32{0, 1})
 
-		s := c.Read(copSnapshot(&Stats{}))
+		s := c.Read(rcoptSnapshot(&Stats{}))
 		require.EqualValues(t, 2*bytesx.KiB, s.Downloaded)
 		require.EqualValues(t, 8*bytesx.KiB+512, s.Remaining)
 	})
@@ -209,7 +209,7 @@ func TestCopSnapshot(t *testing.T) {
 	t.Run("a torrent without info has nothing downloaded or remaining", func(t *testing.T) {
 		c := newChunks(256, metainfo.NewInfo())
 
-		s := c.Read(copSnapshot(&Stats{}))
+		s := c.Read(rcoptSnapshot(&Stats{}))
 		require.EqualValues(t, 0, s.Downloaded)
 		require.EqualValues(t, 0, s.Remaining)
 		require.Equal(t, 0, s.Completed)
@@ -220,7 +220,7 @@ func TestCopSnapshot(t *testing.T) {
 		c.completed.Add(0)
 
 		in := &Stats{ActivePeers: 7, Seeding: true, Missing: 99}
-		out := c.Read(copSnapshot(in))
+		out := c.Read(rcoptSnapshot(in))
 		require.Same(t, in, out)
 		require.Equal(t, 7, in.ActivePeers)
 		require.True(t, in.Seeding)
@@ -238,7 +238,7 @@ func TestCopSnapshot(t *testing.T) {
 
 		completed, unverified, missing, inflight, failed := c.completed.Clone(), c.unverified.Clone(), c.missing.Clone(), c.inflight.Clone(), c.failed.Clone()
 
-		c.Read(copSnapshot(&Stats{}))
+		c.Read(rcoptSnapshot(&Stats{}))
 
 		require.True(t, completed.Equals(c.completed))
 		require.True(t, unverified.Equals(c.unverified))
