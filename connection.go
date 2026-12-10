@@ -845,10 +845,11 @@ func (cn *connection) ReadOne(ctx context.Context, decoder *pp.Decoder, ws *writ
 
 		req := newRequestFromMessage(&msg)
 		cn.chunksRejected.Add(1)
-		cn.cfg.debug().Printf("c(%p) seed(%t) peer rejected request %s\n", cn, cn.t.seeding(), req)
 		// the peer will never serve this request, hand the chunk back to the pool. merely forgetting the
 		// request leaves the chunk inflight forever, only missing chunks are requested outside of endgame.
-		ws.mutate(func(ws *writerstate) { ws.releaseRequestLocked(req) })
+		var tracked bool
+		ws.mutate(func(ws *writerstate) { tracked = ws.releaseRequestLocked(req) })
+		cn.cfg.debug().Printf("c(%p) seed(%t) peer rejected request %s tracked(%t) endgame(%t)\n", cn, cn.t.seeding(), req, tracked, cn.t.chunks.Read(rcoptEndgame))
 		return msg, nil
 	case pp.AllowedFast:
 		min, max := cn.t.chunks.Range(uint64(msg.Index))

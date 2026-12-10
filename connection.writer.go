@@ -694,6 +694,7 @@ func (t _connWriterClosed) Update(ctx context.Context, _ *cstate.Shared) (r csta
 		// choose again from what remains so each connection starts on its own share of it.
 		remaining := ws.t.chunks.Read(rcoptRequestPool)
 		ws.priority = bitmapx.RandomSubsetFromSource(remaining, max(1, remaining.GetCardinality()/8), cryptox.NewChaCha8(ws.remoteAddr.String()))
+		ws.cfg.debug().Printf("c(%p) seed(%t) entered endgame, %d outstanding requests, priority %d of %d remaining chunks\n", ws.connection, ws.t.seeding(), ws.requestsLen(), ws.priority.GetCardinality(), remaining.GetCardinality())
 	}
 
 	ws.cancelOverlaps()
