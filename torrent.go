@@ -1755,7 +1755,10 @@ func (t *torrent) wantConns() bool {
 	default:
 	}
 
-	if !t.seeding() && !t.needData() {
+	// once we have everything there is nothing to gain from dialing out. the peers we find are mostly
+	// seeders, which have nothing for us and drop the connection straight away, and we are dialing
+	// them again as soon as the peer pool refills. incoming connections are still accepted for seeding.
+	if !t.needData() {
 		return false
 	}
 

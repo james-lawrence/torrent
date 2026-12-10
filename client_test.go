@@ -1463,9 +1463,6 @@ func TestClientStart(t *testing.T) {
 	t.Run("a torrent loaded by an inbound peer is added by the first start", func(t *testing.T) {
 		t.Parallel()
 
-		ctx, done := testx.Context(t)
-		defer done()
-
 		sdir := t.TempDir()
 		info, _, err := torrenttest.Random(sdir, torrentlen)
 		require.NoError(t, err)
@@ -1473,31 +1470,31 @@ func TestClientStart(t *testing.T) {
 		smd, err := torrent.NewFromInfo(info, torrent.OptionStorage(storage.NewFile(sdir)))
 		require.NoError(t, err)
 
-		sclient := torrenttestx.QuickClient(t)
+		// the seeder has the torrent's metadata stored, which is what lets it load the torrent for a peer
+		// without anyone having started it.
+		sstore := torrent.NewMetadataCache(sdir)
+		require.NoError(t, sstore.Write(smd))
+
+		sclient := torrenttestx.Client(t, autobind.NewLoopback(), sstore, storage.NewFile(sdir))
 		defer sclient.Close()
 
-		sdl, _, err := sclient.Start(smd)
-		require.NoError(t, err)
-		require.NoError(t, torrent.Verify(ctx, sdl))
-
-		// the leecher has the torrent's metadata stored, which is what lets it load the torrent for a peer
-		// without anyone having started it.
 		ldir := t.TempDir()
-		lstore := torrent.NewMetadataCache(ldir)
-		lmd, err := torrent.NewFromInfo(info)
+		lmd, err := torrent.NewFromInfo(info, torrent.OptionStorage(storage.NewFile(ldir)))
 		require.NoError(t, err)
-		require.NoError(t, lstore.Write(lmd))
 
-		lclient := torrenttestx.Client(t, autobind.NewLoopback(), lstore, storage.NewFile(ldir))
+		lclient := torrenttestx.QuickClient(t)
 		defer lclient.Close()
 
-		// the seeder connects to the leecher, the leecher loads the torrent to answer the handshake.
-		require.NoError(t, sdl.Tune(torrent.TuneClientPeer(lclient), torrent.TuneNewConns))
-		require.Eventually(t, func() bool {
-			return sdl.Stats().ActivePeers > 0
-		}, 10*time.Second, 10*time.Millisecond, "the seeder must connect to the leecher")
+		ldl, _, err := lclient.Start(lmd)
+		require.NoError(t, err)
 
-		_, added, err := lclient.Start(lmd)
+		// the leecher connects to the seeder, the seeder loads the torrent to answer the handshake.
+		require.NoError(t, ldl.Tune(torrent.TuneClientPeer(sclient), torrent.TuneNewConns))
+		require.Eventually(t, func() bool {
+			return ldl.Stats().ActivePeers > 0
+		}, 10*time.Second, 10*time.Millisecond, "the leecher must connect to the seeder")
+
+		_, added, err := sclient.Start(smd)
 		require.NoError(t, err)
 		require.True(t, added, "the torrent was only loaded to seed it, the first start must report it as added")
 	})
