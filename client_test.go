@@ -500,7 +500,7 @@ func TestSeedAfterDownloading(t *testing.T) {
 	go func() {
 		defer wg.Done()
 		downloaded := md5.New()
-		_, err = torrent.DownloadInto(ctx, downloaded, llg)
+		_, err := torrent.DownloadInto(ctx, downloaded, llg)
 		require.NoError(t, err)
 		assert.Equal(t, md5x.FormatHex(expected), md5x.FormatHex(downloaded))
 	}()
