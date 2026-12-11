@@ -213,7 +213,7 @@ func ClientConfigSeed(b bool) ClientConfigOption {
 
 // ClientConfigIdleTimeout unload torrents from memory once they have had no activity for
 // the given duration. a seeding torrent with connections is never idle. the torrent remains
-// on disk and is reloaded when a peer connects. zero disables idle unloading.
+// on disk and is reloaded when a peer connects. defaults to 5 minutes, zero disables idle unloading.
 func ClientConfigIdleTimeout(d time.Duration) ClientConfigOption {
 	return func(c *ClientConfig) {
 		c.idleTimeout = d
@@ -448,6 +448,7 @@ func NewDefaultClientConfig(mdstore MetadataStore, store storage.ClientImpl, opt
 		PeerMaxAttempts:                math.MaxUint64, // peers are never discarded.
 		handshakesTimeout:              4 * time.Second,
 		keepAliveTimeout:               10 * time.Second,
+		idleTimeout:                    5 * time.Minute,
 		endgameIdleTimeout:             250 * time.Millisecond,
 		UploadRateLimiter:              rate.NewLimiter(rate.Limit(128*bytesx.MiB), bytesx.MiB),
 		DownloadRateLimiter:            rate.NewLimiter(rate.Limit(256*bytesx.MiB), bytesx.MiB),
