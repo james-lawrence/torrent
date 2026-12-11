@@ -9,7 +9,6 @@ import (
 	"time"
 
 	pp "github.com/james-lawrence/torrent/btprotocol"
-	"github.com/james-lawrence/torrent/internal/bytesx"
 	"github.com/james-lawrence/torrent/internal/netx"
 	"github.com/james-lawrence/torrent/metainfo"
 )
@@ -65,11 +64,6 @@ func newRequestFromMessage(msg *pp.Message) request {
 	default:
 		panic(msg.Type)
 	}
-}
-
-// The size in bytes of a metadata extension piece.
-func metadataPieceSize(totalSize int, piece int) int {
-	return min(totalSize-piece*(16*bytesx.KiB), 16*bytesx.KiB)
 }
 
 // Return the request that would include the given offset into the torrent data.

@@ -171,7 +171,7 @@ func TestTorrentMetainfoIncompleteMetadata(t *testing.T) {
 	tt, _, err := cl.Start(ts)
 	require.NoError(t, err)
 	assert.Nil(t, tt.(*torrent).Metadata().InfoBytes)
-	assert.False(t, tt.(*torrent).haveAllMetadataPieces())
+	assert.False(t, tt.(*torrent).metadata.Complete())
 
 	nc, err := net.Dial("tcp", fmt.Sprintf(":%d", cl.LocalPort16()))
 	require.NoError(t, err)
@@ -190,7 +190,7 @@ func TestTorrentMetainfoIncompleteMetadata(t *testing.T) {
 	assert.True(t, ebits.GetBit(pp.ExtensionBitExtended))
 	assert.EqualValues(t, cl.config.dht.ID(cl.config.dht.DynamicAddrPort()), int160.FromByteArray(info.PeerID))
 	assert.EqualValues(t, ih, info.Hash)
-	assert.EqualValues(t, 0, tt.(*torrent).metadatalen())
+	assert.EqualValues(t, 0, tt.(*torrent).metadata.Len())
 
 	d := pp.ExtendedHandshakeMessage{
 		M: map[pp.ExtensionName]pp.ExtensionNumber{
@@ -210,9 +210,9 @@ func TestTorrentMetainfoIncompleteMetadata(t *testing.T) {
 
 	// waits for the torrent to receive the metadata extension message
 	assert.Eventually(t, func() bool {
-		return bytes.Equal(make([]byte, len(mi.InfoBytes)), tt.(*torrent).metadataBytes)
+		return bytes.Equal(make([]byte, len(mi.InfoBytes)), tt.(*torrent).metadata.Bytes())
 	}, time.Minute, 10*time.Millisecond)
-	assert.EqualValues(t, 119, tt.(*torrent).metadatalen())
-	assert.False(t, tt.(*torrent).haveAllMetadataPieces())
+	assert.EqualValues(t, 119, tt.(*torrent).metadata.Len())
+	assert.False(t, tt.(*torrent).metadata.Complete())
 	assert.Nil(t, tt.(*torrent).Metadata().InfoBytes)
 }

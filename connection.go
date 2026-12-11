@@ -980,13 +980,11 @@ func (t *torrent) gotMetadataExtensionMsg(payload []byte, c *connection, ws *wri
 	switch d.Type {
 	case pp.RequestMetadataExtensionMsgType:
 		// log.Printf("c(%p) seed(%t) SENDING METADATA %s\n", c, t.seeding(), spew.Sdump(d))
-		if !t.haveMetadataPiece(d.Index) {
-			ws.Post(t.newMetadataExtensionMessage(c, pp.RejectMetadataExtensionMsgType, d.Index, nil))
+		if !t.metadata.Has(d.Index) {
+			ws.Post(t.newMetadataExtensionMessage(c, pp.RejectMetadataExtensionMsgType, d.Index))
 			return nil
 		}
-		start := 16 * bytesx.KiB * d.Index
-		end := start + t.metadataPieceSize(d.Index)
-		ws.Post(t.newMetadataExtensionMessage(c, pp.DataMetadataExtensionMsgType, d.Index, t.metadataBytes[start:end]))
+		ws.Post(t.newMetadataExtensionMessage(c, pp.DataMetadataExtensionMsgType, d.Index))
 		return nil
 	case pp.DataMetadataExtensionMsgType:
 		// log.Printf("c(%p) seed(%t) RECEIVED METADATA %s\n", c, t.seeding(), spew.Sdump(d))

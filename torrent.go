@@ -500,7 +500,10 @@ func TuneRecordMetadata(t *torrent) error {
 		return ErrTorrentAttemptedToPersistNilMetadata
 	}
 
-	t.md.InfoBytes = t.metadataBytes
+	t.nameMu.Lock()
+	t.md.InfoBytes = t.metadata.Bytes()
+	t.nameMu.Unlock()
+
 	return errorsx.LogErr(errorsx.Wrap(t.cln.torrents.Write(t.Metadata()), "failed to perist torrent file"))
 }
 
@@ -853,10 +856,10 @@ type torrent struct {
 	// The bencoded bytes of the info dict. This is actively manipulated if
 	// the info bytes aren't initially available, and we try to fetch them
 	// from peers.
-	metadataBytes []byte
-	// Each element corresponds to the 16KiB metadata pieces. If true, we have
-	// received that piece.
-	metadataCompletedChunks []bool
+	// the pieces are tracked by the buffer, it is allocated once a peer reports the size.
+	metadata metadatabuf
+	// set while a connection is completing the metadata from the pieces.
+	metadataCompleting atomic.Bool
 
 	// chunks management tracks the current status of the different chunks
 	chunks *chunks
@@ -896,6 +899,8 @@ func (t *torrent) Storage() storage.TorrentImpl {
 
 // Metadata provides enough information to lookup the torrent again.
 func (t *torrent) Metadata() Metadata {
+	t.nameMu.RLock()
+	defer t.nameMu.RUnlock()
 	dup := t.md
 	return dup
 }
@@ -1048,9 +1053,7 @@ func (t *torrent) addPeer(p Peer) int {
 }
 
 func (t *torrent) invalidateMetadata() {
-	for i := range t.metadataCompletedChunks {
-		t.metadataCompletedChunks[i] = false
-	}
+	t.metadata.Reset()
 	t.nameMu.Lock()
 	t.info = nil
 	t.nameMu.Unlock()
@@ -1061,32 +1064,10 @@ func (t *torrent) saveMetadataPiece(index int, data []byte) {
 		return
 	}
 
-	if index >= len(t.metadataCompletedChunks) {
-		t.cln.config.warn().Printf("%s: ignoring metadata piece %d\n", t, index)
+	if _, err := t.metadata.WriteAt(data, int64(metadataBlockSize*index)); err != nil {
+		t.cln.config.warn().Printf("%s: ignoring metadata piece %d: %v\n", t, index, err)
 		return
 	}
-
-	copy(t.metadataBytes[16*bytesx.KiB*index:], data)
-	t.metadataCompletedChunks[index] = true
-}
-
-func (t *torrent) metadataPieceCount() int {
-	return (len(t.metadataBytes) + (1 << 14) - 1) / (1 << 14)
-}
-
-func (t *torrent) haveMetadataPiece(piece int) bool {
-	if t.haveInfo() {
-		return (1<<14)*piece < len(t.metadataBytes)
-	}
-
-	return piece < len(t.metadataCompletedChunks) && t.metadataCompletedChunks[piece]
-}
-
-func (t *torrent) metadatalen() int {
-	if t == nil {
-		return 0
-	}
-	return len(t.metadataBytes)
 }
 
 func (t *torrent) setInfo(info *metainfo.Info) (err error) {
@@ -1103,7 +1084,7 @@ func (t *torrent) setInfo(info *metainfo.Info) (err error) {
 
 	t.nameMu.Lock()
 	t.info = info
-	t.md.InfoBytes = t.metadataBytes
+	t.md.InfoBytes = t.metadata.Bytes()
 	t.setChunkSize(langx.FirstNonZero(t.md.ChunkSize, defaultChunkSize))
 	t.nameMu.Unlock()
 
@@ -1146,8 +1127,7 @@ func (t *torrent) setInfoBytes(b []byte) error {
 		return err
 	}
 
-	t.metadataBytes = b
-	t.metadataCompletedChunks = nil
+	t.metadata.Fill(b, metadataBlockSize)
 	// only the storage changed here (setInfo opens it), and digests may already
 	// have workers running against this exact pointer - so rebind the reader
 	// instead of replacing the struct underneath them.
@@ -1156,24 +1136,6 @@ func (t *torrent) setInfoBytes(b []byte) error {
 	t.onSetInfo()
 
 	return nil
-}
-
-func (t *torrent) haveAllMetadataPieces() bool {
-	if t.haveInfo() {
-		return true
-	}
-
-	if t.metadataCompletedChunks == nil {
-		return false
-	}
-
-	for _, have := range t.metadataCompletedChunks {
-		if !have {
-			return false
-		}
-	}
-
-	return true
 }
 
 // TODO: Propagate errors to disconnect peer.
@@ -1188,32 +1150,39 @@ func (t *torrent) setMetadataSize(bytes int) (err error) {
 		return errorsx.New("bad size")
 	}
 
-	if t.metadataBytes != nil && len(t.metadataBytes) == int(bytes) {
-		return nil
-	}
-
-	t.metadataBytes = make([]byte, bytes)
-	t.metadataCompletedChunks = make([]bool, (bytes+(1<<14)-1)/(1<<14))
+	// the size is set by the first peer to report it, connections report it concurrently.
+	t.metadata.Allocate(bytes, metadataBlockSize)
 
 	return nil
 }
 
-func (t *torrent) metadataPieceSize(piece int) int {
-	return metadataPieceSize(len(t.metadataBytes), piece)
-}
-
-func (t *torrent) newMetadataExtensionMessage(c *connection, msgType int, piece int, data []byte) btprotocol.Message {
+// newMetadataExtensionMessage builds a metadata extension message, the payload of a data message is the piece
+// read from the metadata. if the piece cannot be read the peer is rejected instead.
+func (t *torrent) newMetadataExtensionMessage(c *connection, msgType int, piece int) btprotocol.Message {
 	d := map[string]int{
 		"msg_type": msgType,
 		"piece":    piece,
 	}
 
-	if data != nil {
-		d["total_size"] = len(t.metadataBytes)
+	if msgType != btprotocol.DataMetadataExtensionMsgType {
+		return btprotocol.NewExtended(c.PeerExtensionIDs[btprotocol.ExtensionNameMetadata], bencode.MustMarshal(d))
 	}
 
-	p := append(bencode.MustMarshal(d), data...)
-	return btprotocol.NewExtended(c.PeerExtensionIDs[btprotocol.ExtensionNameMetadata], p)
+	d["total_size"] = t.metadata.Len()
+	header := bencode.MustMarshal(d)
+	data := io.NewSectionReader(&t.metadata, int64(metadataBlockSize*piece), int64(t.metadata.PieceSize(piece)))
+
+	p := bytes.NewBuffer(make([]byte, 0, len(header)+metadataBlockSize))
+	p.Write(header)
+	if _, err := p.ReadFrom(data); err != nil {
+		d = map[string]int{
+			"msg_type": btprotocol.RejectMetadataExtensionMsgType,
+			"piece":    piece,
+		}
+		return btprotocol.NewExtended(c.PeerExtensionIDs[btprotocol.ExtensionNameMetadata], bencode.MustMarshal(d))
+	}
+
+	return btprotocol.NewExtended(c.PeerExtensionIDs[btprotocol.ExtensionNameMetadata], p.Bytes())
 }
 
 func (t *torrent) haveInfo() bool {
@@ -1369,13 +1338,24 @@ func (t *torrent) readAt(b []byte, off int64) (n int, err error) {
 // Returns an error if the metadata was completed, but couldn't be set for
 // some reason. Blame it on the last peer to contribute.
 func (t *torrent) maybeCompleteMetadata(c *connection) error {
-	if !t.haveAllMetadataPieces() {
+	if !t.metadata.Complete() {
 		// Don't have enough metadata pieces.
 		t.cln.config.debug().Printf("seeding(%t) %s: missing metadata from peers\n", t.seeding(), t)
 		return nil
 	}
 
-	if err := t.setInfoBytes(t.metadataBytes); err != nil {
+	// every connection that delivers the last piece lands here, only one completes the metadata.
+	// a failed attempt releases the guard so the pieces can be fetched again.
+	if !t.metadataCompleting.CompareAndSwap(false, true) {
+		return nil
+	}
+	defer t.metadataCompleting.Store(false)
+
+	if t.haveInfo() {
+		return nil
+	}
+
+	if err := t.setInfoBytes(t.metadata.Bytes()); err != nil {
 		t.invalidateMetadata()
 		return fmt.Errorf("error setting info bytes: %s", err)
 	}

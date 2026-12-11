@@ -254,7 +254,7 @@ func webseedURLs(md Metadata, limit int) []string {
 }
 
 func (t *torrent) startWebseeds() {
-	urls := webseedURLs(t.md, int(t.cln.config.webseedLimit))
+	urls := webseedURLs(t.Metadata(), int(t.cln.config.webseedLimit))
 	if len(urls) == 0 || t.info == nil {
 		return
 	}

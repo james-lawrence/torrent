@@ -130,7 +130,7 @@ func connexinit(ws *writerstate, n cstate.T) cstate.T {
 			YourIp:       btprotocol.CompactIp(cn.remoteAddr.Addr().AsSlice()),
 			Encryption:   cn.cfg.HeaderObfuscationPolicy.Preferred || cn.cfg.HeaderObfuscationPolicy.Required,
 			Port:         int(dynamicport),
-			MetadataSize: cn.t.metadatalen(),
+			MetadataSize: cn.t.metadata.Len(),
 			Ipv4:         btprotocol.CompactIp(netx.IP4FromAddr(cn.connaddr.Addr())),
 			Ipv6:         netx.IP6FromAddr(cn.connaddr.Addr()),
 		}
@@ -561,8 +561,8 @@ func (ws *writerstate) requestPendingMetadata() {
 
 	// Request metadata pieces that we don't have in a random order.
 	var pending []int
-	for index := 0; index < cn.t.metadataPieceCount(); index++ {
-		if !cn.t.haveMetadataPiece(index) && !ws.requestedMetadataPiece(index) {
+	for index := 0; index < cn.t.metadata.Blocks(); index++ {
+		if !cn.t.metadata.Has(index) && !ws.requestedMetadataPiece(index) {
 			pending = append(pending, index)
 		}
 	}
