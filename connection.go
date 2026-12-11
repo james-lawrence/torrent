@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -513,6 +514,12 @@ func (cn *connection) peerSentBitfield(bf []bool) error {
 		cn.claimed.AddRange(min, max)
 		cn._mu.Unlock()
 	}
+
+	// many clients send a bitfield with every piece set instead of have all, they are the same.
+	if pieces := int(cn.t.chunks.pieces); cn.t.haveInfo() && pieces > 0 && len(bf) >= pieces && !slices.Contains(bf[:pieces], false) {
+		cn.peerSentHaveAll.Store(true)
+	}
+
 	cn.peerPiecesChanged()
 	return nil
 }
