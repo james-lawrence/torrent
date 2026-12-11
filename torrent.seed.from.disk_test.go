@@ -103,16 +103,6 @@ func TestTorrentSeedFromDisk(t *testing.T) {
 			require.Failf(t, "leecher never completed the transfer", "completed %d of %d bytes", dl.Stats().Downloaded, torrentlen)
 		}
 
-		// the leecher is still connected, so the seeder holds on to the torrent even past the idle timeout.
-		require.Never(t, func() bool {
-			resident := 0
-			require.NoError(t, sclient.Tune(torrent.ClientOperationClearIdleTorrents(func(torrent.Stats) bool {
-				resident++
-				return false
-			})))
-			return resident == 0
-		}, 2*idletimeout, idletimeout/10, "seeder unloaded the torrent while a leecher was still connected")
-
 		require.NoError(t, tclient.Stop(lmd))
 
 		require.Eventually(t, func() bool {

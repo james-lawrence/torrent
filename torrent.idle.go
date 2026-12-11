@@ -19,10 +19,10 @@ func (t *torrent) idle() (idle bool, wait time.Duration) {
 
 	// a seeder with live connections is never idle.
 	if stats.Seeding && stats.ActivePeers > 0 {
-		return false, t.idleTimeout
+		return false, t.cln.config.idleTimeout
 	}
 
-	if remaining := t.idleTimeout - time.Since(stats.LastActivity); remaining > 0 {
+	if remaining := t.cln.config.idleTimeout - time.Since(stats.LastActivity); remaining > 0 {
 		return false, remaining
 	}
 
@@ -43,12 +43,12 @@ func TuneIdleAutoUnload(t *torrent) error {
 // the timeout is cloned from the client config, each application spawns its own watcher.
 func TuneIdleBehavior(fn func(t *torrent)) Tuner {
 	return func(t *torrent) error {
-		if t.idleTimeout <= 0 {
+		if t.cln.config.idleTimeout <= 0 {
 			return nil
 		}
 
 		go func() {
-			wait := t.idleTimeout
+			wait := t.cln.config.idleTimeout
 
 			for {
 				select {

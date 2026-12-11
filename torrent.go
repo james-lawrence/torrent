@@ -716,7 +716,6 @@ func newTorrent(cl *Client, src Metadata, options ...Tuner) *torrent {
 		closed:                  make(chan struct{}),
 		lastConnection:          atomicx.Pointer(time.Now()),
 		lastActivity:            atomicx.Pointer(time.Now()),
-		idleTimeout:             cl.config.idleTimeout,
 		event:                   &sync.Cond{L: m},
 	}
 	*t.digests = newDigestsFromTorrent(t)
@@ -878,10 +877,6 @@ type torrent struct {
 	// last time the torrent made progress: a connection was established or dropped,
 	// or a piece was validated. drives idle unloading.
 	lastActivity *atomic.Pointer[time.Time]
-
-	// how long the torrent may be inactive before it is unloaded, zero disables.
-	// cloned from the client config when the torrent is created.
-	idleTimeout time.Duration
 
 	// signal events on this torrent.
 	event *sync.Cond

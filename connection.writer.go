@@ -243,6 +243,8 @@ func newWriterState(cn *connection) *writerstate {
 		idletimeout:        cn.cfg.keepAliveTimeout,
 		priority:           bitmapx.RandomSubsetFromSource(bitmapx.Fill(cn.t.chunks.cmaximum), max(1, uint64(cn.t.chunks.cmaximum)/8), cryptox.NewChaCha8(cn.remoteAddr.String())),
 		nextReap:           timex.NegInf(),
+		lastactive:         time.Now(),
+		idlekeepalives:     2,
 		buffer:             bytes.NewBuffer(make([]byte, 0, writebufferscapacity)),
 		pool: sync.Pool{New: func() any {
 			return bytes.NewBuffer(make([]byte, 0, writebufferscapacity))
@@ -289,6 +291,8 @@ type writerstate struct {
 	seed                bool
 	keepaliverequired   *atomic.Pointer[time.Time]
 	resyncbitfield      *atomic.Pointer[time.Time]
+	lastactive          time.Time // last time either party was interested in data, see connwriteridle. owned by the writer goroutine.
+	idlekeepalives      int       // keepalive intervals neither party may be interested for before the connection is closed.
 	requestablecheck    uint64
 	requestable         *roaring.Bitmap // represents the chunks we're currently allow to request.
 	lowrequestwatermark int
@@ -1068,6 +1072,19 @@ func (t _connwriterCommitBitmap) Update(ctx context.Context, _ *cstate.Shared) c
 func connwriteridle(ws *writerstate) cstate.T {
 	now := time.Now()
 	keepalive := now.Add(ws.keepAliveTimeout / 2)
+
+	// both sides have everything, neither can ever become interested.
+	if !ws.t.needData() && ws.peerSentHaveAll.Load() {
+		return cstate.Failure(errorsx.Errorf("c(%p) connection idle, both peers have everything", ws.connection))
+	}
+
+	// a connection where neither party wants anything has no reason to stay open, holding it keeps
+	// the torrent loaded. the grace allows for the interest messages of a new connection to arrive.
+	if ws.Interested || ws.PeerInterested.Load() {
+		ws.lastactive = now
+	} else if now.Sub(ws.lastactive) > time.Duration(ws.idlekeepalives)*ws.cfg.keepAliveTimeout {
+		return cstate.Failure(errorsx.Errorf("c(%p) connection idle for more than %d keepalives", ws.connection, ws.idlekeepalives))
+	}
 
 	if ws.needsresponse.CompareAndSwap(true, false) {
 		ws.cfg.debug().Printf("c(%p) seed(%t) skipping idle downloads(%t) %s - needs response\n", ws.connection, ws.t.seeding(), !ws.peerChoked(), ws.t.chunks)

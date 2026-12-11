@@ -1467,7 +1467,7 @@ func TestClientStart(t *testing.T) {
 		t.Parallel()
 
 		sdir := t.TempDir()
-		info, _, err := torrenttest.Random(sdir, torrentlen)
+		info, expected, err := torrenttest.Random(sdir, torrentlen)
 		require.NoError(t, err)
 
 		smd, err := torrent.NewFromInfo(info, torrent.OptionStorage(storage.NewFile(sdir)))
@@ -1493,9 +1493,16 @@ func TestClientStart(t *testing.T) {
 
 		// the leecher connects to the seeder, the seeder loads the torrent to answer the handshake.
 		require.NoError(t, ldl.Tune(torrent.TuneClientPeer(sclient), torrent.TuneNewConns))
-		require.Eventually(t, func() bool {
-			return ldl.Stats().ActivePeers > 0
-		}, 10*time.Second, 10*time.Millisecond, "the leecher must connect to the seeder")
+
+		// the connection closes once both sides have everything, the leecher receiving the data proves it connected.
+		dctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+		defer cancel()
+
+		received := md5.New()
+		n, err := torrent.DownloadInto(dctx, received, ldl)
+		require.NoError(t, err)
+		require.EqualValues(t, torrentlen, n)
+		require.Equal(t, expected.Sum(nil), received.Sum(nil))
 
 		_, added, err := sclient.Start(smd)
 		require.NoError(t, err)
