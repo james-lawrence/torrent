@@ -649,10 +649,11 @@ func (t *chunks) Write[T any](op ChunkOp[T]) T {
 	return op(t)
 }
 
-func (t *chunks) Cardinality(a *roaring.Bitmap) int {
-	t.mu.RLock()
-	defer t.mu.RUnlock()
-	return int(a.GetCardinality())
+// rcoptCardinality is the number of entries in a, one of the chunks' bitmaps.
+func rcoptCardinality(a *roaring.Bitmap) ChunkOp[int] {
+	return func(*chunks) int {
+		return int(a.GetCardinality())
+	}
 }
 
 // FailedEmpty reports whether there are currently no known failed chunks.

@@ -218,15 +218,15 @@ func TestWriterStateRerequestsChunksReturnedToMissing(t *testing.T) {
 	for pid := range ws.t.chunks.pieces {
 		ws.t.chunks.Hashed(pid, errorsx.New("digest mismatch"))
 	}
-	require.EqualValues(t, ws.t.chunks.cmaximum, ws.t.chunks.Cardinality(ws.t.chunks.failed))
-	require.Zero(t, ws.t.chunks.Cardinality(ws.t.chunks.missing))
+	require.EqualValues(t, ws.t.chunks.cmaximum, ws.t.chunks.Read(rcoptCardinality(ws.t.chunks.failed)))
+	require.Zero(t, ws.t.chunks.Read(rcoptCardinality(ws.t.chunks.missing)))
 
 	// the first pass finds nothing poppable and merges failed back into
 	// missing, the second acts on it. both have to happen without a peer
 	// event - that is the whole point.
 	requested = nil
 	gen.genrequests(gen.determineInterest(mw), mw)
-	require.EqualValues(t, ws.t.chunks.cmaximum, ws.t.chunks.Cardinality(ws.t.chunks.missing), "failed chunks were never returned to missing")
+	require.EqualValues(t, ws.t.chunks.cmaximum, ws.t.chunks.Read(rcoptCardinality(ws.t.chunks.missing)), "failed chunks were never returned to missing")
 
 	gen.genrequests(gen.determineInterest(mw), mw)
 	require.NotEmpty(t, requested, "chunks returned to missing were never re-requested - the connection is stranded with work it can do")

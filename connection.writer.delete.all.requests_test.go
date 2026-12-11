@@ -22,13 +22,13 @@ func TestDeleteAllRequestsLocked(t *testing.T) {
 				ws.requested.AddInt(ws.t.chunks.requestCID(r))
 			}
 		})
-		require.EqualValues(t, len(reqs), ws.t.chunks.Cardinality(ws.t.chunks.inflight))
+		require.EqualValues(t, len(reqs), ws.t.chunks.Read(rcoptCardinality(ws.t.chunks.inflight)))
 
 		ws.mutate(func(ws *writerstate) { ws.deleteAllRequestsLocked() })
 
 		require.Empty(t, ws.requests)
 		require.True(t, ws.requested.IsEmpty())
-		require.Zero(t, ws.t.chunks.Cardinality(ws.t.chunks.inflight), "closing a connection must not leave chunks inflight")
-		require.EqualValues(t, len(reqs), ws.t.chunks.Cardinality(ws.t.chunks.missing))
+		require.Zero(t, ws.t.chunks.Read(rcoptCardinality(ws.t.chunks.inflight)), "closing a connection must not leave chunks inflight")
+		require.EqualValues(t, len(reqs), ws.t.chunks.Read(rcoptCardinality(ws.t.chunks.missing)))
 	})
 }

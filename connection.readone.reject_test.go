@@ -72,8 +72,8 @@ func TestReadOneReject(t *testing.T) {
 		}
 
 		require.Zero(t, ws.requestsLen())
-		require.Zero(t, ws.t.chunks.Cardinality(ws.t.chunks.inflight), "no chunk may stay inflight once the peer rejected everything we asked for")
-		require.EqualValues(t, len(reqs), ws.t.chunks.Cardinality(ws.t.chunks.missing), "every rejected chunk must be requestable again")
+		require.Zero(t, ws.t.chunks.Read(rcoptCardinality(ws.t.chunks.inflight)), "no chunk may stay inflight once the peer rejected everything we asked for")
+		require.EqualValues(t, len(reqs), ws.t.chunks.Read(rcoptCardinality(ws.t.chunks.missing)), "every rejected chunk must be requestable again")
 	})
 
 	t.Run("reject without the fast extension is an error and leaves the request outstanding", func(t *testing.T) {

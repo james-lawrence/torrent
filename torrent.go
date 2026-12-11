@@ -278,7 +278,7 @@ func TuneNewConns(t *torrent) error {
 // used after info has been received to mark all chunks missing.
 // will only happen if missing and completed are zero.
 func TuneAutoDownload(t *torrent) error {
-	if t.chunks.Cardinality(t.chunks.completed)+t.chunks.Cardinality(t.chunks.missing) > 0 {
+	if t.chunks.Read(rcoptCardinality(t.chunks.completed))+t.chunks.Read(rcoptCardinality(t.chunks.missing)) > 0 {
 		return nil
 	}
 
@@ -1411,7 +1411,7 @@ func (t *torrent) deleteConnection(c *connection) (ret bool) {
 }
 
 func (t *torrent) assertNoPendingRequests() {
-	if n := t.chunks.Cardinality(t.chunks.inflight); n != 0 {
+	if n := t.chunks.Read(rcoptCardinality(t.chunks.inflight)); n != 0 {
 		t.cln.config.errors().Printf("still expecting %d requests c(%p)", n, t.chunks)
 	}
 }

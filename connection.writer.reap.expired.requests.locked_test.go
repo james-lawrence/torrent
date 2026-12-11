@@ -30,7 +30,7 @@ func TestReapExpiredRequestsLocked(t *testing.T) {
 		require.Zero(t, reaped)
 		require.Len(t, ws.requests, len(reqs))
 		require.EqualValues(t, len(reqs), ws.requested.GetCardinality())
-		require.Zero(t, ws.t.chunks.Cardinality(ws.t.chunks.missing))
+		require.Zero(t, ws.t.chunks.Read(rcoptCardinality(ws.t.chunks.missing)))
 	})
 
 	t.Run("releases requests past the grace period back to missing", func(t *testing.T) {
@@ -55,7 +55,7 @@ func TestReapExpiredRequestsLocked(t *testing.T) {
 		require.Equal(t, len(reqs), reaped)
 		require.Empty(t, ws.requests)
 		require.True(t, ws.requested.IsEmpty())
-		require.EqualValues(t, len(reqs), ws.t.chunks.Cardinality(ws.t.chunks.missing))
+		require.EqualValues(t, len(reqs), ws.t.chunks.Read(rcoptCardinality(ws.t.chunks.missing)))
 	})
 
 	t.Run("only releases the expired subset, leaving fresh requests in flight", func(t *testing.T) {
@@ -87,7 +87,7 @@ func TestReapExpiredRequestsLocked(t *testing.T) {
 		require.Equal(t, 1, reaped)
 		require.Len(t, ws.requests, len(reqs)-1)
 		require.NotContains(t, ws.requests, expired.Digest)
-		require.EqualValues(t, 1, ws.t.chunks.Cardinality(ws.t.chunks.missing))
+		require.EqualValues(t, 1, ws.t.chunks.Read(rcoptCardinality(ws.t.chunks.missing)))
 	})
 
 	t.Run("an expired request waits for the newest outstanding request to expire before it is reaped", func(t *testing.T) {

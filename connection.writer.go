@@ -191,7 +191,7 @@ func connexfast(ws *writerstate, n cstate.T) cstate.T {
 
 			return n
 		default:
-			cn.cfg.debug().Printf("c(%p) seed(%t) posting bitfield: r(%d) u(%d) c(%d) cmax(%d)\n", cn, cn.t.seeding(), readable, cn.t.chunks.Cardinality(cn.t.chunks.unverified), cn.t.chunks.Cardinality(cn.t.chunks.completed), cn.t.chunks.cmaximum)
+			cn.cfg.debug().Printf("c(%p) seed(%t) posting bitfield: r(%d) u(%d) c(%d) cmax(%d)\n", cn, cn.t.seeding(), readable, cn.t.chunks.Read(rcoptCardinality(cn.t.chunks.unverified)), cn.t.chunks.Read(rcoptCardinality(cn.t.chunks.completed)), cn.t.chunks.cmaximum)
 			cn.sentHaves = cn.t.chunks.Read(rcoptCompletedBitmap)
 			if _, err := ws.PostBitfield(cn.sentHaves); err != nil {
 				return cstate.Failure(err)
@@ -678,7 +678,7 @@ func (t _connWriterClosed) Update(ctx context.Context, _ *cstate.Shared) (r csta
 
 	// delete requests that were requested beyond the timeout.
 	timedout := func(cn *connection, grace time.Duration) bool {
-		return ws.requestsLen() > 0 && cn.lastUsefulChunkReceived.Load().Add(grace).Before(time.Now()) && cn.t.chunks.Cardinality(cn.t.chunks.missing) > 0
+		return ws.requestsLen() > 0 && cn.lastUsefulChunkReceived.Load().Add(grace).Before(time.Now()) && cn.t.chunks.Read(rcoptCardinality(cn.t.chunks.missing)) > 0
 	}
 
 	if ws.closed.Load() {
