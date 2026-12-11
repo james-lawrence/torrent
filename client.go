@@ -12,6 +12,7 @@ import (
 	"net"
 	"net/netip"
 	"path/filepath"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -25,6 +26,7 @@ import (
 	"github.com/james-lawrence/torrent/storage"
 
 	pp "github.com/james-lawrence/torrent/btprotocol"
+	"github.com/james-lawrence/torrent/internal/atomicx"
 	"github.com/james-lawrence/torrent/internal/errorsx"
 	"github.com/james-lawrence/torrent/internal/langx"
 	"github.com/james-lawrence/torrent/internal/netx"
@@ -68,7 +70,8 @@ type Client struct {
 	config *ClientConfig
 
 	onClose []func()
-	conns   []sockets.Socket
+	// the bound sockets, replaced rather than appended to so readers never need the client lock.
+	conns *atomic.Pointer[[]sockets.Socket]
 	// the addresses conns listen on, recorded as sockets bind so dialing our
 	// own address is rejected before it reaches the self connection detection
 	// in outgoingConnection - which bans the address it dialed, taking every
@@ -241,6 +244,7 @@ func NewClient(cfg *ClientConfig) (_ *Client, err error) {
 		closed:   make(chan struct{}),
 		torrents: NewCache(cfg.defaultMetadata, NewBitmapCache(cfg.defaultCacheDirectory)),
 		_mu:      &sync.RWMutex{},
+		conns:    atomicx.Pointer([]sockets.Socket(nil)),
 		dialing:  netx.NewRacing(cfg.dialPoolSize),
 		self:     connections.NewBloomBanIP(math.MaxInt64),
 	}
@@ -277,7 +281,9 @@ func (cl *Client) Bind(s sockets.Socket) (err error) {
 	} else {
 		cl.self.Inhibit(selfip(addr), int(addr.Port()), errorsx.New("listening on this address"))
 	}
-	cl.conns = append(cl.conns, s)
+	// bind holds the client lock, so there is only ever one writer.
+	bound := append(slices.Clone(langx.Zero(cl.conns.Load())), s)
+	cl.conns.Store(&bound)
 	cl.unlock()
 
 	return nil
@@ -406,8 +412,9 @@ func (cl *Client) establishOutgoingConnEx(ctx context.Context, t *torrent, addr 
 	)
 
 	cl.lock()
-	conns := make([]netx.DialableNetwork, 0, len(cl.conns))
-	for _, c := range cl.conns {
+	listeners := langx.Zero(cl.conns.Load())
+	conns := make([]netx.DialableNetwork, 0, len(listeners))
+	for _, c := range listeners {
 		conns = append(conns, c)
 	}
 	cl.unlock()
@@ -723,7 +730,7 @@ func (cl *Client) onDHTAnnouncePeer(id int160.T, peer netip.AddrPort, portOk boo
 }
 
 func (cl *Client) eachListener(f func(sockets.Socket) bool) {
-	for _, s := range cl.conns {
+	for _, s := range langx.Zero(cl.conns.Load()) {
 		if !f(s) {
 			break
 		}
