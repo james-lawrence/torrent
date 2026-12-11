@@ -228,6 +228,7 @@ func TrackerAnnounceUntil(ctx context.Context, t *torrent, donefn func() bool, o
 		trackers   = newTrackerseq(maxdelay, t.md.Trackers...)
 	)
 
+	trace.Logf(ctx, "tracker.announce.until", "infohash=%s trackers=%d", t.md.ID, len(t.md.Trackers))
 	if len(t.md.Trackers) == 0 {
 		log.Println(t.md.ID, "ignoring announce, trackers not available")
 		return
