@@ -657,7 +657,8 @@ func zeroTorrent(md Metadata, options ...Tuner) *torrent {
 	mu := &sync.RWMutex{}
 	chunkcond := sync.NewCond(&sync.Mutex{})
 	tmp := &torrent{
-		_mu: mu,
+		_mu:  mu,
+		info: atomicx.PointerOf[metainfo.Info](nil),
 		tasks: asynccompute.New(
 			func(ctx context.Context, w func(context.Context) error) error { return w(ctx) },
 			asynccompute.Backlog[func(context.Context) error](128),
@@ -691,9 +692,10 @@ func newTorrent(cl *Client, src Metadata, options ...Tuner) *torrent {
 	chunkcond := sync.NewCond(&sync.Mutex{})
 
 	t := &torrent{
-		md:  src,
-		cln: cl,
-		_mu: m,
+		md:   src,
+		cln:  cl,
+		_mu:  m,
+		info: atomicx.PointerOf[metainfo.Info](nil),
 		tasks: asynccompute.New(
 			func(ctx context.Context, w func(context.Context) error) error { return w(ctx) },
 			asynccompute.Backlog[func(context.Context) error](128),
@@ -817,7 +819,7 @@ type torrent struct {
 	storage storage.TorrentImpl
 
 	// The info dict. nil if we don't have it (yet).
-	info  *metainfo.Info
+	info  *atomic.Pointer[metainfo.Info]
 	files []*File
 
 	// Active peer connections, running message stream loops. TODO: Make this
@@ -994,7 +996,7 @@ func (t *torrent) KnownSwarm() (ks []Peer) {
 
 func (t *torrent) setChunkSize(size uint64) {
 	t.md.ChunkSize = size
-	resetChunks(t.chunks, size, langx.FirstNonZero(t.info, metainfo.NewInfo()))
+	resetChunks(t.chunks, size, langx.FirstNonZero(t.info.Load(), metainfo.NewInfo()))
 }
 
 // There's a connection to that address already. Only checks established
@@ -1055,7 +1057,7 @@ func (t *torrent) addPeer(p Peer) int {
 func (t *torrent) invalidateMetadata() {
 	t.metadata.Reset()
 	t.nameMu.Lock()
-	t.info = nil
+	t.info.Store(nil)
 	t.nameMu.Unlock()
 }
 
@@ -1083,7 +1085,7 @@ func (t *torrent) setInfo(info *metainfo.Info) (err error) {
 	}
 
 	t.nameMu.Lock()
-	t.info = info
+	t.info.Store(info)
 	t.md.InfoBytes = t.metadata.Bytes()
 	t.setChunkSize(langx.FirstNonZero(t.md.ChunkSize, defaultChunkSize))
 	t.nameMu.Unlock()
@@ -1186,11 +1188,11 @@ func (t *torrent) newMetadataExtensionMessage(c *connection, msgType int, piece 
 }
 
 func (t *torrent) haveInfo() bool {
-	return t.info != nil
+	return t.info.Load() != nil
 }
 
 func (t *torrent) usualPieceSize() int {
-	return int(t.info.PieceLength)
+	return int(t.info.Load().PieceLength)
 }
 
 func (t *torrent) close() error {
@@ -1229,12 +1231,14 @@ func (t *torrent) close() error {
 }
 
 func (t *torrent) writeChunk(piece int, begin int64, data []byte) (err error) {
-	if len(data) > int(t.info.PieceLength) {
+	info := t.info.Load()
+
+	if len(data) > int(info.PieceLength) {
 		return fmt.Errorf("long write")
 	}
 
 	// calculate offset for chunk
-	offset := (t.info.PieceLength * int64(piece)) + begin
+	offset := (info.PieceLength * int64(piece)) + begin
 
 	n, err := t.storage.WriteAt(data, offset)
 	if err == nil && n != len(data) {
@@ -1245,20 +1249,22 @@ func (t *torrent) writeChunk(piece int, begin int64, data []byte) (err error) {
 }
 
 func (t *torrent) pieceLength(piece uint64) btprotocol.Integer {
-	if t.info.PieceLength == 0 {
+	info := t.info.Load()
+
+	if info.PieceLength == 0 {
 		// There will be no variance amongst pieces. Only pain.
 		return 0
 	}
 
 	if piece == t.chunks.pieces-1 {
-		ret := btprotocol.Integer(t.info.TotalLength() % t.info.PieceLength)
+		ret := btprotocol.Integer(info.TotalLength() % info.PieceLength)
 		if ret == 0 {
-			return btprotocol.Integer(t.info.PieceLength)
+			return btprotocol.Integer(info.PieceLength)
 		}
 
 		return ret
 	}
-	return btprotocol.Integer(t.info.PieceLength)
+	return btprotocol.Integer(info.PieceLength)
 }
 
 // The worst connection is one that hasn't been sent, or sent anything useful
@@ -1803,11 +1809,12 @@ func (t *torrent) dialTimeout() time.Duration {
 }
 
 func (t *torrent) piece(i int) *metainfo.Piece {
-	if t.info == nil {
+	info := t.info.Load()
+	if info == nil {
 		return nil
 	}
 
-	tmp := t.info.Piece(i)
+	tmp := info.Piece(i)
 	return &tmp
 }
 
@@ -1821,7 +1828,7 @@ func (t *torrent) GotInfo() <-chan struct{} {
 func (t *torrent) Info() *metainfo.Info {
 	t.rLock()
 	defer t.rUnlock()
-	return t.info
+	return t.info.Load()
 }
 
 // private reports whether the torrent is marked private (BEP 27). false until the info is available.
@@ -1833,12 +1840,13 @@ func (t *torrent) private() bool {
 // The completed length of all the torrent data, in all its files. This is
 // derived from the torrent info, when it is available.
 func (t *torrent) Length() int64 {
-	return t.info.TotalLength()
+	return t.info.Load().TotalLength()
 }
 
 func (t *torrent) initFiles() {
 	var offset int64
-	for _, fi := range t.info.UpvertedFiles() {
+	info := t.info.Load()
+	for _, fi := range info.UpvertedFiles() {
 		var path []string
 		if len(fi.PathUTF8) != 0 {
 			path = fi.PathUTF8
@@ -1847,7 +1855,7 @@ func (t *torrent) initFiles() {
 		}
 		t.files = append(t.files, &File{
 			t,
-			strings.Join(append([]string{t.info.Name}, path...), "/"),
+			strings.Join(append([]string{info.Name}, path...), "/"),
 			offset,
 			fi.Length,
 			fi,

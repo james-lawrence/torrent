@@ -84,7 +84,7 @@ func (f *File) bytesLeft() (left int64) {
 func (f *File) DisplayPath() string {
 	fip := f.FileInfo().Path
 	if len(fip) == 0 {
-		return f.t.info.Name
+		return f.t.info.Load().Name
 	}
 	return strings.Join(fip, "/")
 

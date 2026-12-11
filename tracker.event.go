@@ -126,7 +126,7 @@ func (ts *trackerseq) Peers(ctx context.Context, t *torrent, options ...tracker.
 			// a task per tracker, it ends before the result is yielded so it only measures the announce.
 			tctx, task := trace.NewTask(ctx, "torrent.announce.tracker")
 			trace.Log(tctx, "tracker.uri", traceTrackerURI(uri))
-			trace.Logf(tctx, "tracker.initiated", "infohash=%s trackers=%d metadata=%t", t.md.ID, len(ts.h), t.info != nil)
+			trace.Logf(tctx, "tracker.initiated", "infohash=%s trackers=%d metadata=%t", t.md.ID, len(ts.h), t.info.Load() != nil)
 			actx, done := context.WithTimeout(tctx, time.Minute)
 			d, peers, err := TrackerAnnounceOnce(actx, t, uri, options...)
 			done()
@@ -145,7 +145,7 @@ func (ts *trackerseq) Peers(ctx context.Context, t *torrent, options ...tracker.
 
 			// the task has ended, these attach to the caller's task.
 			if failed != nil {
-				trace.Logf(ctx, "tracker.failed", "infohash=%s tracker=%s outcome=%s metadata=%t", t.md.ID, traceTrackerURI(uri), traceTrackerOutcome(failed), t.info != nil)
+				trace.Logf(ctx, "tracker.failed", "infohash=%s tracker=%s outcome=%s metadata=%t", t.md.ID, traceTrackerURI(uri), traceTrackerOutcome(failed), t.info.Load() != nil)
 
 				// the tracker is left alone until its next announce, so this is at most one line per tracker per interval.
 				t.cln.config.errors().Printf("announce failed infohash=%s tracker=%s outcome=%s next=%s reason=%q\n", t.md.ID, traceTrackerURI(uri), traceTrackerOutcome(failed), time.Until(e.next).Round(time.Second), traceTrackerReason(failed))

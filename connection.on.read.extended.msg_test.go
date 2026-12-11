@@ -32,7 +32,7 @@ func TestConnectionOnReadExtendedMsg(t *testing.T) {
 		ws := newTestWriterState(t)
 		cn := ws.connection
 		private := true
-		cn.t.info.Private = &private
+		cn.t.info.Load().Private = &private
 
 		require.NoError(t, cn.onReadExtendedMsg(pp.PEXExtendedID, payload, ws))
 

@@ -126,7 +126,7 @@ func (t *_connreaderUpload) writechunk(r request) (ok bool, err error) {
 
 	b2 := b[:r.Length]
 
-	p := t.t.info.Piece(int(r.Index))
+	p := t.t.info.Load().Piece(int(r.Index))
 	n, err := t.t.readAt(b2, p.Offset()+int64(r.Begin))
 	if n != len(b2) {
 		return false, err

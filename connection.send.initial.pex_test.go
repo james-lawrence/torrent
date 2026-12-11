@@ -29,7 +29,7 @@ func TestConnectionSendInitialPEX(t *testing.T) {
 		ws := newTestWriterState(t)
 		cn := ws.connection
 		private := true
-		cn.t.info.Private = &private
+		cn.t.info.Load().Private = &private
 		cn.PeerExtensionIDs = map[pp.ExtensionName]pp.ExtensionNumber{pp.ExtensionNamePex: 1}
 
 		other := newConnection(cn.cfg, nil, true, netip.MustParseAddrPort("127.0.0.1:6001"), &pp.ExtensionBits{}, 0, netip.AddrPort{})

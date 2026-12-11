@@ -11,6 +11,7 @@ import (
 	"github.com/james-lawrence/torrent/bencode"
 	pp "github.com/james-lawrence/torrent/btprotocol"
 	"github.com/james-lawrence/torrent/dht/int160"
+	"github.com/james-lawrence/torrent/internal/atomicx"
 	"github.com/james-lawrence/torrent/internal/cryptox"
 	"github.com/james-lawrence/torrent/internal/testutil"
 	"github.com/james-lawrence/torrent/metainfo"
@@ -65,7 +66,7 @@ func TestTorrentString(t *testing.T) {
 // -race to detect unsynchronized access to *chunks fields.
 func TestSetChunkSizeRace(t *testing.T) {
 	info := tinyTorrentInfo()
-	tor := &torrent{info: info, chunks: quickpopulate(newChunks(defaultChunkSize, info))}
+	tor := &torrent{info: atomicx.PointerOf(info), chunks: quickpopulate(newChunks(defaultChunkSize, info))}
 	pieces := tor.chunks.pieces
 
 	var wg sync.WaitGroup
@@ -100,7 +101,7 @@ func TestBytesLeftLastPieceShorterThanNominal(t *testing.T) {
 	info, _, err := torrenttest.Seeded(t.TempDir(), 100, cryptox.NewChaCha8(t.Name()), metainfo.OptionPieceLength(1024))
 	require.NoError(t, err)
 
-	tor := &torrent{info: info, chunks: newChunks(defaultChunkSize, info)}
+	tor := &torrent{info: atomicx.PointerOf(info), chunks: newChunks(defaultChunkSize, info)}
 	require.EqualValues(t, 1, tor.chunks.pieces, "sanity: total length below piece length means a single piece")
 
 	require.EqualValues(t, 100, tor.chunks.Read(rcoptSnapshot(&Stats{})).Remaining, "nothing completed yet: everything is left")
