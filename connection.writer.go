@@ -751,6 +751,18 @@ func (t _connWriterInterested) Update(ctx context.Context, _ *cstate.Shared) (r 
 	}
 
 	ws.SetInterested(false, messageWriter(ws.bufmsg).Deprecated())
+
+	if ws.seed == ws.cfg.Seed {
+		return t.next
+	}
+
+	// the torrent completed after this connection was created, which decided then that it was not seeding.
+	// everything is readable now, so the peer is served when we are configured to seed, and told about
+	// the pieces without waiting for the resync interval.
+	ws.seed = ws.cfg.Seed
+	ws.resyncbitfield.Store(new(time.Now()))
+	ws.t.chunks.cond.Broadcast()
+
 	return t.next
 }
 

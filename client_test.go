@@ -441,12 +441,15 @@ func TestSeedAfterDownloading(t *testing.T) {
 	ctx, _done := testx.Context(t)
 	defer _done()
 
-	greetingTempDir := t.TempDir()
-	mi := testutil.GreetingTestTorrent(greetingTempDir)
+	const datan = 256 * bytesx.KiB
+
+	seederdir := t.TempDir()
+	info, expected, err := testutil.RandomDataTorrent(seederdir, datan)
+	require.NoError(t, err)
 
 	cfg := torrent.TestingConfig(
 		t,
-		greetingTempDir,
+		seederdir,
 		torrent.ClientConfigSeed(true),
 	)
 
@@ -454,7 +457,7 @@ func TestSeedAfterDownloading(t *testing.T) {
 	require.NoError(t, err)
 	defer seeder.Close()
 
-	seederTorrent, ok, err := seeder.MaybeStart(torrent.NewFromMetaInfo(mi, torrent.OptionStorage(storage.NewFile(greetingTempDir))))
+	seederTorrent, ok, err := seeder.MaybeStart(torrent.NewFromInfo(info, torrent.OptionStorage(storage.NewFile(seederdir))))
 	require.NoError(t, err)
 	assert.True(t, ok)
 
@@ -481,11 +484,11 @@ func TestSeedAfterDownloading(t *testing.T) {
 	leecherLeecher, _ := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(llcfg))
 	require.NoError(t, err)
 	defer leecherLeecher.Close()
-	leecherGreeting, ok, err := leecher.MaybeStart(torrent.NewFromMetaInfo(mi, torrent.OptionChunk(2)))
+	leecherGreeting, ok, err := leecher.MaybeStart(torrent.NewFromInfo(info, torrent.OptionChunk(16*bytesx.KiB)))
 	require.NoError(t, err)
 	assert.True(t, ok)
 
-	llg, ok, err := leecherLeecher.MaybeStart(torrent.NewFromMetaInfo(mi, torrent.OptionChunk(3)))
+	llg, ok, err := leecherLeecher.MaybeStart(torrent.NewFromInfo(info, torrent.OptionChunk(32*bytesx.KiB)))
 	require.NoError(t, err)
 	assert.True(t, ok)
 
@@ -496,21 +499,21 @@ func TestSeedAfterDownloading(t *testing.T) {
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
-		var buf bytes.Buffer
-		_, err = torrent.DownloadInto(ctx, &buf, llg)
+		downloaded := md5.New()
+		_, err = torrent.DownloadInto(ctx, downloaded, llg)
 		require.NoError(t, err)
-		assert.EqualValues(t, testutil.GreetingFileContents, buf.Bytes())
+		assert.Equal(t, md5x.FormatHex(expected), md5x.FormatHex(downloaded))
 	}()
 	done := make(chan struct{})
 	defer close(done)
 	go leecherGreeting.Tune(torrent.TuneClientPeer(seeder))
-	go leecherGreeting.Tune(torrent.TuneClientPeer(leecherLeecher))
+	go llg.Tune(torrent.TuneClientPeer(leecher))
 
 	digest := md5.New()
 	n, err := torrent.DownloadInto(ctx, digest, leecherGreeting)
-	require.Equal(t, int64(13), n)
+	require.Equal(t, int64(datan), n)
 	require.NoError(t, err)
-	require.Equal(t, "22c3683b094136c3398391ae71b20f04", md5x.FormatHex(digest))
+	require.Equal(t, md5x.FormatHex(expected), md5x.FormatHex(digest))
 
 	// the leecher has seeding enabled and just completed, it must now report seeding.
 	require.True(t, leecherGreeting.Stats().Seeding)
