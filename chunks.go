@@ -738,6 +738,14 @@ func (t *chunks) Verify(r request) (err error) {
 
 	t.inflight.Remove(uint32(cid))
 	t.missing.Remove(uint32(cid))
+
+	// a duplicate chunk can arrive after its piece completed (endgame, webseeds). Complete has already
+	// cleared the piece's unverified chunks, so marking it again would leave it unverified forever
+	// and the torrent would never stop wanting data.
+	if t.completed.ContainsInt(int(r.Index)) {
+		return nil
+	}
+
 	t.unverified.AddInt(cid)
 
 	return nil
