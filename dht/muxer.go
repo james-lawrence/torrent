@@ -62,7 +62,7 @@ type Muxer interface {
 type UnimplementedHandler struct{}
 
 func (t UnimplementedHandler) Handle(ctx context.Context, source Addr, s *Server, b Binding, raw []byte, m *krpc.Msg) error {
-	log.Println("unimplemented rpc method was received", m.Q, source.String())
+	// debugx.Println("unimplemented rpc method was received", m.Q, source.String())
 	// TODO: http://libtorrent.org/dht_extensions.html#forward-compatibility
 	return krpc.ErrorMethodUnknown
 }
