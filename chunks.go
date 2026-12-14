@@ -669,7 +669,10 @@ func (t *chunks) Readable() uint64 {
 	defer t.mu.RUnlock()
 
 	cpp := chunksPerPiece(t.meta.PieceLength, t.clength)
-	return t.unverified.GetCardinality() + min((uint64(cpp)*t.completed.GetCardinality()), uint64(t.cmaximum))
+	// clamp the sum, not just the completed term. a short final piece means cpp*completed over counts the chunks
+	// when the final piece is complete, and once unverified is added the total can exceed cmaximum. callers compare
+	// the result against cmaximum to detect a fully readable torrent (have all), an overshoot hides that.
+	return min(t.unverified.GetCardinality()+uint64(cpp)*t.completed.GetCardinality(), uint64(t.cmaximum))
 }
 
 // returns true if any chunks are in incomplete states (missing, oustanding, unverified)
