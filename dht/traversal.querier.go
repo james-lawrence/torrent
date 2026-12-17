@@ -18,5 +18,6 @@ type querier struct {
 }
 
 func (q querier) Query(ctx context.Context, addr krpc.NodeAddr, target int160.T, scrape bool) (traversal2.QueryResult, error) {
-	return FindPeers(ctx, q.s, NewAddr(addr.AddrPort), q.id.AsByteArray(), target.AsByteArray(), scrape).TraversalQueryResult(addr)
+	res := FindPeers(ctx, q.s, NewAddr(addr.AddrPort), q.id.AsByteArray(), target.AsByteArray(), scrape)
+	return traversal2.NewQueryResult(addr, res.Reply, res.ToError())
 }

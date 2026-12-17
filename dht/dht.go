@@ -13,6 +13,7 @@ import (
 	"github.com/james-lawrence/torrent/dht/int160"
 	"github.com/james-lawrence/torrent/dht/krpc"
 	"github.com/james-lawrence/torrent/dht/transactions"
+	"github.com/james-lawrence/torrent/dht/types"
 )
 
 type logging interface {
@@ -204,6 +205,15 @@ func OptionQueryResendDelay(d time.Duration) Option {
 func OptionRetryOn(retry func(error) bool) Option {
 	return func(s *Server) {
 		s.retryon = retry
+	}
+}
+
+// OptionTraversalLimiter paces the queries of every traversal the server runs (announces and bucket
+// refreshes), ie. a ratex.Dynamic that lowers its rate when queries are backpressured. Use a limiter of its
+// own, not the one of a paced socket, the socket spends a token on each first contact too.
+func OptionTraversalLimiter(l types.Limiter) Option {
+	return func(s *Server) {
+		s.limiter = l
 	}
 }
 

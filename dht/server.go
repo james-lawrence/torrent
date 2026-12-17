@@ -81,6 +81,7 @@ type Server struct {
 	// After the last send, a query is aborted after this time.
 	queryResendDelay func() time.Duration
 	retryon          func(error) bool // see OptionRetryOn.
+	limiter          types.Limiter    // see OptionTraversalLimiter, nil leaves traversals unpaced.
 	defaultWant      []krpc.Want
 	// How many of the closest nodes to our own id the self walk of each table maintenance pass keeps.
 	selfWalkK int
@@ -907,27 +908,6 @@ func (qr QueryResult) ToError() error {
 	return nil
 }
 
-// Converts a Server QueryResult to a traversal2.QueryResult.
-func (me QueryResult) TraversalQueryResult(addr krpc.NodeAddr) (traversal2.QueryResult, error) {
-	r := me.Reply.R
-	if r == nil {
-		if err := me.ToError(); err != nil { // transport error (timeout, send failure).
-			return traversal2.QueryResult{}, err
-		}
-		if me.Reply.E != nil { // the remote answered with a krpc error, return what they sent.
-			return traversal2.QueryResult{}, *me.Reply.E
-		}
-		return traversal2.QueryResult{}, errors.New("reply missing response body") // neither R nor E: malformed.
-	}
-	return traversal2.QueryResult{
-		IP:           me.Reply.IP.AddrPort,
-		ResponseFrom: &krpc.NodeInfo{Addr: addr, ID: r.ID},
-		Nodes:        append(r.Nodes6, r.Nodes...),
-		Peers:        r.Values,
-		Token:        langx.Zero(r.Token),
-	}, nil
-}
-
 // The zero value for QueryInput uses reasonable/traditional defaults on Server methods.
 type QueryInput struct {
 	Method   string
@@ -1220,9 +1200,11 @@ func (s *Server) walkFindNode(ctx context.Context, binding *socketbinding, targe
 			if err := res.Err; err != nil && !errors.Is(err, ErrTransactionTimeout) {
 				binding.logger().Printf("error doing find node while refreshing bucket: %v\n", err)
 			}
-			return res.TraversalQueryResult(addr)
+			return traversal2.NewQueryResult(addr, res.Reply, res.ToError())
 		}),
 		traversal2.WithK(k),
+		traversal2.WithLimiter(s.limiter),
+		traversal2.WithDebugLogger(s.debugger()),
 		traversal2.WithNodeFilter(s.TraversalNodeFilter),
 		traversal2.WithMaybeIdSeeds(seeds...),
 	)

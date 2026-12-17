@@ -81,8 +81,11 @@ func (s *Server) AnnounceTraversal(ctx context.Context, id int160.T, implied boo
 		traversal: traversal2.New(
 			id,
 			traversal2.QuerierFunc(func(ctx context.Context, addr krpc.NodeAddr, target int160.T, scrape bool) (traversal2.QueryResult, error) {
-				return s.GetPeers(ctx, NewAddr(addr.AddrPort), target, scrape).TraversalQueryResult(addr)
+				res := s.GetPeers(ctx, NewAddr(addr.AddrPort), target, scrape)
+				return traversal2.NewQueryResult(addr, res.Reply, res.ToError())
 			}),
+			traversal2.WithLimiter(s.limiter),
+			traversal2.WithDebugLogger(s.debugger()),
 			traversal2.WithNodeFilter(s.TraversalNodeFilter),
 			traversal2.WithClosestFilter(func(p traversal2.Peer) bool { return p.Token != "" }), // announce_peer requires the node's token.
 			traversal2.WithMaybeIdSeeds(nodes...),

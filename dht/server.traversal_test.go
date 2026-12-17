@@ -2,7 +2,6 @@ package dht
 
 import (
 	"context"
-	"errors"
 	"net"
 	"net/netip"
 	"testing"
@@ -14,64 +13,6 @@ import (
 	"github.com/james-lawrence/torrent/dht/int160"
 	"github.com/james-lawrence/torrent/dht/krpc"
 )
-
-func TestTraversalQueryResult(t *testing.T) {
-	addr := krpc.NewNodeAddrFromAddrPort(netip.MustParseAddrPort("127.0.0.1:6881"))
-	n4 := krpc.NodeInfo{ID: krpc.ID(int160.Random().Bytes()), Addr: krpc.NewNodeAddrFromAddrPort(netip.MustParseAddrPort("10.0.0.4:1"))}
-	n6 := krpc.NodeInfo{ID: krpc.ID(int160.Random().Bytes()), Addr: krpc.NewNodeAddrFromAddrPort(netip.MustParseAddrPort("[2001:db8::6]:1"))}
-	responder := krpc.ID(int160.Random().Bytes())
-
-	t.Run("transport error is returned", func(t *testing.T) {
-		_, err := QueryResult{Err: ErrTransactionTimeout}.TraversalQueryResult(addr)
-		require.ErrorIs(t, err, ErrTransactionTimeout)
-	})
-
-	t.Run("transport error wins over a remote error", func(t *testing.T) {
-		_, err := QueryResult{Err: ErrTransactionTimeout, Reply: krpc.Msg{E: &krpc.Error{Code: 201, Msg: "generic"}}}.TraversalQueryResult(addr)
-		require.ErrorIs(t, err, ErrTransactionTimeout)
-	})
-
-	t.Run("the error the remote sent is returned", func(t *testing.T) {
-		_, err := QueryResult{Reply: krpc.Msg{E: &krpc.Error{Code: 203, Msg: "protocol error"}}}.TraversalQueryResult(addr)
-		require.ErrorIs(t, err, krpc.Error{Code: 203, Msg: "protocol error"})
-	})
-
-	t.Run("a reply with neither response nor error is malformed", func(t *testing.T) {
-		_, err := QueryResult{}.TraversalQueryResult(addr)
-		require.Error(t, err)
-		require.False(t, errors.Is(err, ErrTransactionTimeout))
-	})
-
-	t.Run("a response without a token has an empty token", func(t *testing.T) {
-		res, err := QueryResult{Reply: krpc.Msg{R: &krpc.Return{ID: responder}}}.TraversalQueryResult(addr)
-		require.NoError(t, err)
-		require.Equal(t, "", res.Token)
-	})
-
-	t.Run("a response is converted", func(t *testing.T) {
-		token := "token"
-		peer := krpc.NewNodeAddrFromAddrPort(netip.MustParseAddrPort("10.0.0.9:9"))
-		observed := krpc.NewNodeAddrFromAddrPort(netip.MustParseAddrPort("203.0.113.1:4242"))
-
-		res, err := QueryResult{Reply: krpc.Msg{
-			IP: observed,
-			R: &krpc.Return{
-				ID:     responder,
-				Token:  &token,
-				Nodes:  krpc.CompactIPv4NodeInfo{n4},
-				Nodes6: krpc.CompactIPv6NodeInfo{n6},
-				Values: []krpc.NodeAddr{peer},
-			},
-		}}.TraversalQueryResult(addr)
-		require.NoError(t, err)
-
-		require.Equal(t, "token", res.Token)
-		require.Equal(t, observed.AddrPort, res.IP)
-		require.Equal(t, &krpc.NodeInfo{Addr: addr, ID: responder}, res.ResponseFrom)
-		require.Equal(t, []krpc.NodeInfo{n6, n4}, res.Nodes)
-		require.Equal(t, []krpc.NodeAddr{peer}, res.Peers)
-	})
-}
 
 func TestTraversalSeeds(t *testing.T) {
 	t.Run("routers have no id", func(t *testing.T) {
