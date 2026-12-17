@@ -17,8 +17,10 @@ import (
 )
 
 const (
-	defaultK            = 8
-	defaultQueryTimeout = 30 * time.Second
+	defaultK = 8
+	// the traversal walks one node at a time, so a dead node stalls the whole walk for this long. it covers
+	// the three sends of a query, 2s apart (defaultQueryResendDelay), plus the reply to the last one.
+	defaultQueryTimeout = 8 * time.Second
 )
 
 // Peer is a DHT node the traversal knows about.
