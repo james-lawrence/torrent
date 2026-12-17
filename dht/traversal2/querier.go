@@ -2,10 +2,14 @@ package traversal2
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/netip"
+	"syscall"
 
 	"github.com/james-lawrence/torrent/dht/int160"
 	"github.com/james-lawrence/torrent/dht/krpc"
+	"github.com/james-lawrence/torrent/internal/langx"
 )
 
 // Querier executes a query against a DHT node. A non-nil error means the node is skipped
@@ -19,6 +23,31 @@ type QuerierFunc func(ctx context.Context, addr krpc.NodeAddr, target int160.T, 
 
 func (f QuerierFunc) Query(ctx context.Context, addr krpc.NodeAddr, target int160.T, scrape bool) (QueryResult, error) {
 	return f(ctx, addr, target, scrape)
+}
+
+// NewQueryResult converts what a query to addr came back with into a QueryResult. a transport failure
+// (err) wins over whatever the reply holds. a send a paced socket declined (syscall.EAGAIN) is
+// ErrBackpressure, nothing is known about the node. a krpc error the remote sent is returned as the error.
+func NewQueryResult(addr krpc.NodeAddr, reply krpc.Msg, err error) (QueryResult, error) {
+	r := reply.R
+	if r == nil {
+		if errors.Is(err, syscall.EAGAIN) {
+			return QueryResult{}, fmt.Errorf("%w: %w", ErrBackpressure, err)
+		} else if err != nil { // transport error (timeout, send failure).
+			return QueryResult{}, err
+		}
+		if reply.E != nil { // the remote answered with a krpc error, return what they sent.
+			return QueryResult{}, *reply.E
+		}
+		return QueryResult{}, errors.New("reply missing response body") // neither R nor E: malformed.
+	}
+	return QueryResult{
+		IP:           reply.IP.AddrPort,
+		ResponseFrom: &krpc.NodeInfo{Addr: addr, ID: r.ID},
+		Nodes:        append(r.Nodes6, r.Nodes...),
+		Peers:        r.Values,
+		Token:        langx.Zero(r.Token),
+	}, nil
 }
 
 // QueryResult contains the response from a DHT query.

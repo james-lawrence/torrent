@@ -3,12 +3,17 @@ package traversal2
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/netip"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/james-lawrence/torrent/internal/backoffx"
 
 	"github.com/james-lawrence/torrent/dht/int160"
 	"github.com/james-lawrence/torrent/dht/krpc"
@@ -23,7 +28,7 @@ func TestTraversalPriority(t *testing.T) {
 		tr := New(target, QuerierFunc(func(_ context.Context, a krpc.NodeAddr, _ int160.T, _ bool) (QueryResult, error) {
 			order = append(order, a.AddrPort)
 			return QueryResult{}, nil
-		}), WithSeeds(
+		}), WithParallelism(1), WithSeeds(
 			info(id(0x03), addr("127.0.0.3", 1000)),
 			info(id(0x01), addr("127.0.0.1", 1000)),
 			info(id(0x02), addr("127.0.0.2", 1000)),
@@ -47,7 +52,7 @@ func TestTraversalPriority(t *testing.T) {
 				return QueryResult{Nodes: []krpc.NodeInfo{info(id(0x01), addr("127.0.0.1", 1000))}}, nil
 			}
 			return QueryResult{}, nil
-		}), WithSeeds(
+		}), WithParallelism(1), WithSeeds(
 			info(id(0x10), addr("127.0.0.10", 1000)),
 			info(id(0x20), addr("127.0.0.20", 1000)),
 		))
@@ -69,7 +74,7 @@ func TestTraversalPriority(t *testing.T) {
 		tr := New(target, QuerierFunc(func(_ context.Context, q krpc.NodeAddr, _ int160.T, _ bool) (QueryResult, error) {
 			counts[q.AddrPort]++
 			return QueryResult{Nodes: []krpc.NodeInfo{a, b}}, nil // every node advertises both, including itself.
-		}), WithSeeds(a, b))
+		}), WithParallelism(1), WithSeeds(a, b))
 
 		for range tr.Results(t.Context()) {
 		}
@@ -193,7 +198,7 @@ func TestTraversalPriority(t *testing.T) {
 				return QueryResult{ResponseFrom: &near}, nil
 			}
 			return QueryResult{ResponseFrom: &far, Token: "tok"}, nil
-		}), WithK(1), WithClosestFilter(func(p Peer) bool { return p.Token != "" }), WithSeeds(near, far))
+		}), WithParallelism(1), WithK(1), WithClosestFilter(func(p Peer) bool { return p.Token != "" }), WithSeeds(near, far))
 
 		for range tr.Results(t.Context()) {
 			tr.AddNodes(info(id(0x02), addr("127.0.0.2", 1000))) // farther than near, but closest only holds far.
@@ -215,7 +220,7 @@ func TestTraversalPriority(t *testing.T) {
 				return QueryResult{ResponseFrom: &responder, Token: "first"}, nil
 			}
 			return QueryResult{ResponseFrom: &responder, Token: "second"}, nil
-		}), WithSeeds(
+		}), WithParallelism(1), WithSeeds(
 			info(id(0x01), addr("127.0.0.1", 1000)),
 			info(id(0x02), addr("127.0.0.2", 1000)),
 		))
@@ -237,7 +242,7 @@ func TestTraversalPriority(t *testing.T) {
 		tr := New(target, QuerierFunc(func(_ context.Context, a krpc.NodeAddr, _ int160.T, _ bool) (QueryResult, error) {
 			order = append(order, a.AddrPort)
 			return QueryResult{ResponseFrom: &near}, nil
-		}), WithK(1), WithSeeds(near))
+		}), WithParallelism(1), WithK(1), WithSeeds(near))
 
 		for range tr.Results(t.Context()) {
 			tr.AddNodes(
@@ -279,7 +284,7 @@ func TestResults(t *testing.T) {
 		tr := New(target, QuerierFunc(func(context.Context, krpc.NodeAddr, int160.T, bool) (QueryResult, error) {
 			queried++
 			return QueryResult{}, nil
-		}), WithSeeds(
+		}), WithParallelism(1), WithSeeds(
 			info(id(0x01), addr("127.0.0.1", 1000)),
 			info(id(0x02), addr("127.0.0.2", 1000)),
 		))
@@ -295,7 +300,7 @@ func TestResults(t *testing.T) {
 	t.Run("breaking out of the loop stops querying", func(t *testing.T) {
 		tr := New(target, QuerierFunc(func(context.Context, krpc.NodeAddr, int160.T, bool) (QueryResult, error) {
 			return QueryResult{}, nil
-		}), WithSeeds(
+		}), WithParallelism(1), WithSeeds(
 			info(id(0x01), addr("127.0.0.1", 1000)),
 			info(id(0x02), addr("127.0.0.2", 1000)),
 			info(id(0x03), addr("127.0.0.3", 1000)),
@@ -365,6 +370,212 @@ func TestResults(t *testing.T) {
 		close(release)
 		<-done
 	})
+
+	t.Run("parallelism keeps at most n queries in flight and visits every node", func(t *testing.T) {
+		var (
+			current, peak atomic.Int32
+			queried       sync.Map
+			seeds         []krpc.NodeInfo
+		)
+		for i := range 12 {
+			seeds = append(seeds, info(id(byte(i+1)), addr(fmt.Sprintf("127.0.0.%d", i+1), 1000)))
+		}
+
+		tr := New(target, QuerierFunc(func(_ context.Context, a krpc.NodeAddr, _ int160.T, _ bool) (QueryResult, error) {
+			n := current.Add(1)
+			defer current.Add(-1)
+			for p := peak.Load(); n > p && !peak.CompareAndSwap(p, n); p = peak.Load() {
+			}
+			_, dup := queried.LoadOrStore(a.AddrPort, struct{}{})
+			require.False(t, dup, "an address was queried twice")
+			time.Sleep(20 * time.Millisecond)
+			return QueryResult{}, nil
+		}), WithParallelism(4), WithSeeds(seeds...))
+
+		for range tr.Results(t.Context()) {
+		}
+
+		require.NoError(t, tr.Err())
+		require.Equal(t, uint32(12), tr.Stats().NumAddrsTried)
+		require.Equal(t, int32(4), peak.Load())
+	})
+
+	t.Run("parallelism below one is serial", func(t *testing.T) {
+		for _, n := range []int{-1, 0, 1} {
+			tr := &Traversal{}
+			WithParallelism(n)(tr)
+			require.Equal(t, 1, tr.parallelism)
+		}
+	})
+
+	t.Run("parallelism waits on slow nodes together", func(t *testing.T) {
+		var seeds []krpc.NodeInfo
+		for i := range 8 {
+			seeds = append(seeds, info(id(byte(i+1)), addr(fmt.Sprintf("127.0.0.%d", i+1), 1000)))
+		}
+
+		tr := New(target, QuerierFunc(func(ctx context.Context, _ krpc.NodeAddr, _ int160.T, _ bool) (QueryResult, error) {
+			time.Sleep(100 * time.Millisecond)
+			return QueryResult{}, errors.New("dead")
+		}), WithParallelism(8), WithSeeds(seeds...))
+
+		start := time.Now()
+		for range tr.Results(t.Context()) {
+		}
+
+		require.Less(t, time.Since(start), 400*time.Millisecond, "serial would take 800ms")
+		require.Equal(t, uint32(8), tr.Stats().NumFailures)
+	})
+
+	t.Run("breaking out cancels the queries in flight", func(t *testing.T) {
+		var cancelled atomic.Int32
+		tr := New(target, QuerierFunc(func(ctx context.Context, a krpc.NodeAddr, _ int160.T, _ bool) (QueryResult, error) {
+			if a.AddrPort.Port() == 1000 { // the first answers at once, the rest hang until cancelled.
+				return QueryResult{}, nil
+			}
+			<-ctx.Done()
+			cancelled.Add(1)
+			return QueryResult{}, ctx.Err()
+		}), WithParallelism(3), WithSeeds(
+			info(id(0x01), addr("127.0.0.1", 1000)),
+			info(id(0x02), addr("127.0.0.2", 1001)),
+			info(id(0x03), addr("127.0.0.3", 1001)),
+		))
+
+		for range tr.Results(t.Context()) {
+			break
+		}
+
+		require.Equal(t, int32(2), cancelled.Load(), "Results returns once the workers have left")
+	})
+
+	t.Run("a backpressured node is tried again and then yields", func(t *testing.T) {
+		var calls atomic.Int32
+		tr := New(target, QuerierFunc(func(context.Context, krpc.NodeAddr, int160.T, bool) (QueryResult, error) {
+			if calls.Add(1) <= 3 {
+				return QueryResult{}, ErrBackpressure
+			}
+			return QueryResult{Peers: []krpc.NodeAddr{addr("10.0.0.1", 1)}}, nil
+		}), WithBackpressureBackoff(backoffx.Constant(time.Millisecond)), WithSeeds(info(id(0x01), addr("127.0.0.1", 1000))))
+
+		var yielded int
+		for range tr.Results(t.Context()) {
+			yielded++
+		}
+
+		require.NoError(t, tr.Err())
+		require.Equal(t, 1, yielded)
+		require.Equal(t, int32(4), calls.Load())
+		require.Equal(t, uint32(1), tr.Stats().NumAddrsTried, "retries are not new nodes")
+		require.Equal(t, uint32(3), tr.Stats().NumDeferred)
+		require.Zero(t, tr.Stats().NumFailures)
+	})
+
+	t.Run("a node backpressured past the attempt cap fails", func(t *testing.T) {
+		var calls atomic.Int32
+		tr := New(target, QuerierFunc(func(context.Context, krpc.NodeAddr, int160.T, bool) (QueryResult, error) {
+			calls.Add(1)
+			return QueryResult{}, ErrBackpressure
+		}), WithBackpressureAttempts(3), WithBackpressureBackoff(backoffx.Constant(time.Millisecond)), WithSeeds(info(id(0x01), addr("127.0.0.1", 1000))))
+
+		for range tr.Results(t.Context()) {
+		}
+
+		require.Equal(t, int32(4), calls.Load())
+		require.Equal(t, uint32(3), tr.Stats().NumDeferred)
+		require.Equal(t, uint32(1), tr.Stats().NumFailures)
+	})
+
+	t.Run("a timeout is a failure and is not tried again", func(t *testing.T) {
+		var calls atomic.Int32
+		tr := New(target, QuerierFunc(func(context.Context, krpc.NodeAddr, int160.T, bool) (QueryResult, error) {
+			calls.Add(1)
+			return QueryResult{}, context.DeadlineExceeded
+		}), WithSeeds(info(id(0x01), addr("127.0.0.1", 1000))))
+
+		for range tr.Results(t.Context()) {
+		}
+
+		require.Equal(t, int32(1), calls.Load())
+		require.Equal(t, uint32(1), tr.Stats().NumFailures)
+		require.Zero(t, tr.Stats().NumDeferred)
+	})
+
+	t.Run("cancelling while a node is waiting to be tried again ends the traversal", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		tr := New(target, QuerierFunc(func(context.Context, krpc.NodeAddr, int160.T, bool) (QueryResult, error) {
+			cancel()
+			return QueryResult{}, ErrBackpressure
+		}), WithBackpressureBackoff(backoffx.Constant(time.Hour)), WithSeeds(info(id(0x01), addr("127.0.0.1", 1000))))
+
+		start := time.Now()
+		for range tr.Results(ctx) {
+		}
+
+		require.ErrorIs(t, tr.Err(), context.Canceled)
+		require.Less(t, time.Since(start), time.Minute)
+	})
+
+	t.Run("the limiter is waited on per query and told only of backpressure", func(t *testing.T) {
+		var (
+			l     recordingLimiter
+			calls atomic.Int32
+		)
+		tr := New(target, QuerierFunc(func(_ context.Context, a krpc.NodeAddr, _ int160.T, _ bool) (QueryResult, error) {
+			switch a.AddrPort.Port() {
+			case 1001:
+				return QueryResult{}, context.DeadlineExceeded
+			case 1002:
+				if calls.Add(1) == 1 {
+					return QueryResult{}, ErrBackpressure
+				}
+			}
+			return QueryResult{}, nil
+		}), WithLimiter(&l), WithBackpressureBackoff(backoffx.Constant(time.Millisecond)), WithSeeds(
+			info(id(0x01), addr("127.0.0.1", 1000)), // answers.
+			info(id(0x02), addr("127.0.0.2", 1001)), // times out.
+			info(id(0x03), addr("127.0.0.3", 1002)), // backpressured once, then answers.
+		))
+
+		for range tr.Results(t.Context()) {
+		}
+
+		require.Equal(t, int32(4), l.waits.Load(), "one per query, the retry waits again")
+		require.Equal(t, int32(1), l.pressure.Load(), "timeouts and answers are not pressure")
+	})
+
+	t.Run("a limiter that fails to wait does not count the node as failed", func(t *testing.T) {
+		var queried atomic.Int32
+		tr := New(target, QuerierFunc(func(context.Context, krpc.NodeAddr, int160.T, bool) (QueryResult, error) {
+			queried.Add(1)
+			return QueryResult{}, nil
+		}), WithLimiter(&recordingLimiter{err: errors.New("no")}), WithSeeds(info(id(0x01), addr("127.0.0.1", 1000))))
+
+		for range tr.Results(t.Context()) {
+		}
+
+		require.Zero(t, queried.Load())
+		require.Zero(t, tr.Stats().NumFailures)
+	})
+}
+
+// recordingLimiter counts what a traversal asks of its Limiter.
+type recordingLimiter struct {
+	waits    atomic.Int32
+	pressure atomic.Int32
+	err      error // returned by Wait.
+}
+
+func (t *recordingLimiter) Wait(context.Context) error {
+	t.waits.Add(1)
+	return t.err
+}
+
+func (t *recordingLimiter) Pressure(err error) {
+	if err != nil {
+		t.pressure.Add(1)
+	}
 }
 
 func TestEach(t *testing.T) {
@@ -379,7 +590,7 @@ func TestEach(t *testing.T) {
 				return QueryResult{Peers: []krpc.NodeAddr{p1, p2}}, nil
 			}
 			return QueryResult{Peers: []krpc.NodeAddr{p3}}, nil
-		}), WithSeeds(
+		}), WithParallelism(1), WithSeeds(
 			info(id(0x01), addr("127.0.0.1", 1000)),
 			info(id(0x02), addr("127.0.0.2", 1000)),
 		))
@@ -392,7 +603,7 @@ func TestEach(t *testing.T) {
 		tr := New(target, QuerierFunc(func(context.Context, krpc.NodeAddr, int160.T, bool) (QueryResult, error) {
 			queried++
 			return QueryResult{Peers: []krpc.NodeAddr{p1, p2}}, nil
-		}), WithSeeds(
+		}), WithParallelism(1), WithSeeds(
 			info(id(0x01), addr("127.0.0.1", 1000)),
 			info(id(0x02), addr("127.0.0.2", 1000)),
 		))
