@@ -1203,6 +1203,7 @@ func (t *torrent) close() error {
 		return nil
 	default:
 		close(t.closed)
+		t.pieceStateChanges.Close() // ends the subscriptions so anything watching the torrent observes it stopping.
 		t.gotinfo.Set()
 		t.wantpeers.Close() // wakes the announcers so they stop.
 		go t.tasks.Close()  // not waited on, close holds the torrent lock and a task can be waiting for it.

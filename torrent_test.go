@@ -6,12 +6,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/anacrolix/missinggo/pubsub"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/james-lawrence/torrent"
 	"github.com/james-lawrence/torrent/autobind"
 	"github.com/james-lawrence/torrent/bencode"
+	"github.com/james-lawrence/torrent/internal/bytesx"
 	"github.com/james-lawrence/torrent/internal/md5x"
 	"github.com/james-lawrence/torrent/internal/testutil"
 	"github.com/james-lawrence/torrent/internal/testx"
@@ -165,5 +167,43 @@ func TestDHTAnnouncer(t *testing.T) {
 			stats := tor.Stats()
 			return stats.DHTAnnounce.Int64() > 1
 		}, 3*time.Second, 50*time.Millisecond)
+	})
+}
+
+func TestTorrentClose(t *testing.T) {
+	t.Parallel()
+
+	t.Run("stopping the torrent closes its subscriptions", func(t *testing.T) {
+		dir := t.TempDir()
+		info, _, err := testutil.RandomDataTorrent(dir, 64*bytesx.KiB, metainfo.OptionPieceLength(16*bytesx.KiB))
+		require.NoError(t, err)
+
+		store := storage.NewFile(dir)
+		defer store.Close()
+
+		md, err := torrent.NewFromInfo(info, torrent.OptionStorage(store))
+		require.NoError(t, err)
+
+		cl, err := torrenttestx.Autosocket(t).BindMaybe(torrent.NewClient(torrent.TestingConfig(t, dir)))
+		require.NoError(t, err)
+		defer cl.Close()
+
+		var sub pubsub.Subscription
+		_, _, err = cl.Start(md, torrent.TuneSubscribe(&sub))
+		require.NoError(t, err)
+		defer sub.Close()
+
+		require.NoError(t, cl.Stop(md))
+
+		// anything watching the torrent must observe it stopping, a subscription
+		// that stays open after the torrent is gone leaves its watcher waiting forever.
+		require.Eventually(t, func() bool {
+			select {
+			case _, ok := <-sub.Values:
+				return !ok
+			default:
+				return false
+			}
+		}, 5*time.Second, 10*time.Millisecond)
 	})
 }
